@@ -3013,6 +3013,7 @@ function renderBoard(extra = '') {
     ${extra}
     <div class="ranks">YOU'RE <b>#${r.rankAll}</b> ALL-TIME · <b>#${r.rankClass}</b> AMONG ${CLASS_LABEL[r.cls]}</div>
     <div class="cta">▶ Run again <small>Enter</small></div>
+    <div><span id="shareBtn" class="chip">📸 Share card</span></div>
     <div class="hatline" id="hatline">${wardrobeHTML()}</div>`;
 }
 async function submitRun() {
@@ -3946,6 +3947,7 @@ function gameOver() {
   }
 
   const spiresReached = spireLeg;   // read before the showcase resets the world
+  lastRun = { score, hops, spires: spireLeg, peakWpm: wpmOf(peakPace), streak: maxStreak, acc };
   const stats = { score, hops, peakWpm: Math.min(250, wpmOf(peakPace)), avgWpm: Math.min(250, wpm), accuracy: acc, kills: runKills,
     hat: wardrobe.equip.head || null, durationMs: Math.round(playTime * 1000), log: runLog };
   post = NET.board && NET.token && score > 0 ? { stage: 'initials', letters: '', stats } : null;   // initials always start blank, cursor on the first letter
@@ -3969,6 +3971,7 @@ function gameOver() {
       ${letterMsg}
       ${hatMsg}
       <div id="postbox">${post ? '' : '<div class="cta">▶ Run again <small>Enter</small></div>'}</div>
+      <div><span id="shareBtn" class="chip">📸 Share card</span></div>
       <div class="hatline" id="hatline">${wardrobeHTML()}</div>`;
     renderPost();
     $('#overlay').classList.add('side');
@@ -4002,6 +4005,47 @@ function showCollection() {
     <div class="coll">${sections}<div class="csec"><div class="sub">📜 THE STORY</div>${story}</div></div>
     <div id="collBack" class="cta" style="margin-top:12px">◀ Back <small>Esc</small></div>`;
 }
+/* ---------- Shareable run card: your blob in its outfit plus the run's numbers, as a PNG ---------- */
+let lastRun = null;
+function roundRect(x, X, Y, W, H, R) { x.beginPath(); x.moveTo(X + R, Y); x.arcTo(X + W, Y, X + W, Y + H, R); x.arcTo(X + W, Y + H, X, Y + H, R); x.arcTo(X, Y + H, X, Y, R); x.arcTo(X, Y, X + W, Y, R); x.closePath(); }
+async function shareCard() {
+  if (!lastRun) return;
+  renderer.render(scene, camera);   // fresh frame so the canvas can be read
+  const src = renderer.domElement, dpr = src.width / innerWidth;
+  const P = player.g.position, [px, py] = project(P.x, P.y + 0.45, P.z);
+  const side = Math.min(innerHeight * 0.55, 380) * dpr;
+  const W = 1200, H = 630, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const bg = x.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#2a1c5e'); bg.addColorStop(1, '#0e0a26'); x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  // the blob, in a rounded frame
+  x.save(); roundRect(x, 50, 65, 500, 500, 36); x.clip();
+  const ig = x.createRadialGradient(300, 300, 40, 300, 315, 330); ig.addColorStop(0, '#4a3592'); ig.addColorStop(1, '#1a1240'); x.fillStyle = ig; x.fillRect(50, 65, 500, 500);
+  x.drawImage(src, px * dpr - side / 2, py * dpr - side / 2, side, side, 50, 65, 500, 500);
+  x.restore();
+  x.strokeStyle = 'rgba(255,255,255,.18)'; x.lineWidth = 3; roundRect(x, 50, 65, 500, 500, 36); x.stroke();
+  // words
+  const tg = x.createLinearGradient(0, 70, 0, 150); tg.addColorStop(0, '#fff3a8'); tg.addColorStop(.55, '#ff9bd8'); tg.addColorStop(1, '#8f7bff');
+  x.fillStyle = tg; x.font = '700 76px Fredoka, sans-serif'; x.fillText('HEXTYPER', 600, 140);
+  x.fillStyle = '#a99fd6'; x.font = '600 22px Fredoka, sans-serif';
+  x.fillText((post?.result ? post.letters + '  ·  ' : '') + (post?.result ? `#${post.result.rankAll} all-time` : 'my run'), 604, 182);
+  x.fillStyle = '#ffffff'; x.font = '700 104px Fredoka, sans-serif'; x.fillText(lastRun.score.toLocaleString(), 598, 300);
+  x.fillStyle = '#a99fd6'; x.font = '600 20px Fredoka, sans-serif'; x.fillText('POINTS', 604, 332);
+  const stats = [[lastRun.peakWpm, 'PEAK WPM'], [lastRun.spires, 'SPIRES'], [lastRun.hops, 'HOPS'], [lastRun.streak, 'BEST STREAK']];
+  stats.forEach(([v, l], i) => {
+    const sx = 604 + (i % 2) * 270, sy = 400 + Math.floor(i / 2) * 90;
+    x.fillStyle = '#7dffb0'; x.font = '700 48px Fredoka, sans-serif'; x.fillText(String(v), sx, sy);
+    x.fillStyle = '#a99fd6'; x.font = '600 17px Fredoka, sans-serif'; x.fillText(l, sx, sy + 26);
+  });
+  x.fillStyle = 'rgba(255,255,255,.55)'; x.font = '600 22px Fredoka, sans-serif'; x.fillText('hextyper.com', 604, 590);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'hextyper-run.png'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  let copied = false;
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied = true; } catch (e) {}
+  const btn = $('#shareBtn'); if (btn) btn.textContent = copied ? '📸 Saved & copied!' : '📸 Saved!';
+  window.__lastCard = c;   // (handy for testing)
+}
+
 function showTitle() {
   collectionOpen = false;
   $('#panel').innerHTML = `
@@ -4037,7 +4081,7 @@ function menuGo() {
   if (state === 'paused') { state = 'play'; $('#overlay').classList.add('hidden'); ac(); }
   else startGame();
 }
-document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack')) showTitle(); });
+document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack')) showTitle(); if (e.target.closest('#shareBtn')) shareCard(); });
 $('#soundBtn').addEventListener('click', e => { e.stopPropagation(); cycleSound(); e.currentTarget.blur(); });
 $('#pauseBtn').addEventListener('click', e => { e.stopPropagation(); pause(); e.currentTarget.blur(); });
 applySound();
