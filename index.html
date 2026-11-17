@@ -41,6 +41,8 @@
   .lbl.heart { border-color: var(--heart); } .lbl.heart::before { content: '♥ '; color: var(--heart); }
   .lbl.shade { border-color: var(--bad); background: rgba(80, 6, 40, .88); } .lbl.shade::before { content: '☠ '; color: var(--bad); }
   .lbl.beacon { border-color: #ffd23f; background: rgba(70, 50, 0, .88); box-shadow: 0 0 18px rgba(255, 210, 63, .6); } .lbl.beacon::before { content: '★ '; color: #ffd23f; }
+  .lbl.stone { border-color: #8fe8ff; } .lbl.stone::before { content: '◈ '; color: #8fe8ff; }
+  .lbl.bridge::before { content: '≡ '; color: #d9a66b; }
   .lbl.wind { border-style: dashed; border-color: #8fa6ff; } .lbl.wind::before { content: '» '; color: #8fa6ff; }
   .lbl.err { animation: shake .28s; }
   .lbl.rune { border-color: #ff3b6b; background: rgba(90, 8, 30, .92); box-shadow: 0 0 22px rgba(255, 59, 107, .75); --s: 1.08; }
@@ -94,6 +96,10 @@
   #near { position: absolute; transform: translate(-50%, 0); text-align: center; white-space: nowrap; }
   #near #hearts { font-size: 18px; letter-spacing: 1px; }
   #near.cold #streakWrap, #near.cold #tierName { opacity: .55; }
+  #tip { font: 600 15px 'Fredoka'; color: #fff; background: rgba(16,10,38,.85); border: 2px solid rgba(255,255,255,.25); border-radius: 12px;
+    padding: 6px 12px; margin-bottom: 8px; display: inline-block; white-space: nowrap; animation: tipin 5s ease forwards; }
+  #tip:empty { display: none; }
+  @keyframes tipin { 0% { opacity: 0; transform: translateY(6px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   #pace { font: 700 13px 'JetBrains Mono', monospace; letter-spacing: .08em; color: var(--muted); margin-top: 3px; transition: color .3s; }
   #pace.fast { color: var(--good); } #pace.blaze { color: #ffd23f; text-shadow: 0 0 10px rgba(255,210,63,.6); }
   #overlay.side { justify-items: end; padding-right: max(16px, 5vw); }
@@ -197,6 +203,7 @@
 <div id="hud" class="hidden">
   <div class="tl"><div class="score" id="score">0</div><div class="sub">BEST <span id="best">0</span></div></div>
   <div id="near" class="t0">
+    <div><div id="tip"></div></div>
     <div class="multi"><span id="hearts"></span><span id="combo">×1</span><div class="cbar"><i id="cbar"></i></div></div>
     <div id="streakWrap"><div id="streak">0</div></div>
     <div id="tierName"></div>
@@ -406,9 +413,13 @@ function tileSeed(q, r) {
 }
 let trng = Math.random;                       // the current tile's generator
 const trand = (a, b) => a + trng() * (b - a);
-function biomeColor(x, z) {
+// Where you are on the biome palette: 0 grass · 1 teal · 2 sand · 3 pink · 4 lilac · 5 snow
+function biomeT(x, z) {
   const n = (Math.sin(x * 0.045 + 1.3) + Math.sin(z * 0.038 - 0.7) + Math.sin((x + z) * 0.021)) / 3;
-  const t = clamp((n * 0.5 + 0.5) * (PAL.length - 1), 0, PAL.length - 1.001);
+  return clamp((n * 0.5 + 0.5) * (PAL.length - 1), 0, PAL.length - 1.001);
+}
+function biomeColor(x, z) {
+  const t = biomeT(x, z);
   const i = Math.floor(t);
   const c = PAL[i].clone().lerp(PAL[i + 1], t - i);
   c.offsetHSL(trand(-0.015, 0.015), 0, trand(-0.05, 0.04));
@@ -437,18 +448,84 @@ function makeItem(type) {
   return m;
 }
 
+const plankGeo = new THREE.BoxGeometry(0.3, 0.08, 1.75);
+const beamGeo2 = new THREE.BoxGeometry(1.9, 0.1, 0.12);
+const postGeo = new THREE.CylinderGeometry(0.045, 0.055, 0.5, 6);
+const ropeGeo = new THREE.CylinderGeometry(0.018, 0.018, 1.55, 5);
+const ropeMat = new THREE.MeshStandardMaterial({ color: 0xd9c08a, roughness: .9 });
+const darkWood = new THREE.MeshStandardMaterial({ color: 0x5a3a24, flatShading: true });
+const runeRingGeo = new THREE.TorusGeometry(0.56, 0.035, 6, 36);
+const runeMat = new THREE.MeshStandardMaterial({ color: 0x8fe8ff, emissive: 0x3fc8ff, emissiveIntensity: .9 });
+const cactusGeo = new THREE.CylinderGeometry(0.09, 0.11, 0.55, 7); cactusGeo.translate(0, 0.27, 0);
+const armGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.22, 6);
+const cactusMat = new THREE.MeshStandardMaterial({ color: 0x4e9e4a, flatShading: true });
+const crystalGeo = new THREE.OctahedronGeometry(0.16, 0); crystalGeo.scale(0.7, 2.2, 0.7); crystalGeo.translate(0, 0.3, 0);
+const crystalMats = [0xff9ad5, 0xb18cff, 0x8fe8ff].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .35, flatShading: true, roughness: .2, transparent: true, opacity: .9 }));
+const snowCapGeo = new THREE.ConeGeometry(0.14, 0.24, 6); snowCapGeo.translate(0, 0.78, 0);
+const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true });
+
 function createTile(q, r, type = 'plain', opts = {}) {
   const { x, z } = hx(q, r);
-  const baseY = opts.flat ? 0 : (Math.floor(trng() * 3)) * 0.16;
+  const flat = opts.flat || type === 'bridge';
+  const baseY = flat ? 0 : (Math.floor(trng() * 3)) * 0.16;
   const g = new THREE.Group();
-  const topMat = new THREE.MeshStandardMaterial({ color: biomeColor(x, z), flatShading: true, roughness: .85 });
-  const top = new THREE.Mesh(topGeo, topMat); top.receiveShadow = true; top.castShadow = true;
-  const base = new THREE.Mesh(baseGeos[trng() * 4 | 0], rockMats[trng() * 4 | 0]); base.castShadow = true; base.receiveShadow = true;
-  g.add(top, base);
+  let topMat;
+  if (type === 'bridge') {
+    // a plank bridge spanning the chasm, planks laid across the way you walk over it
+    topMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x9a6a3c).offsetHSL(0, 0, trand(-0.04, 0.04)), flatShading: true, roughness: .9 });
+    const deck = new THREE.Group(); deck.rotation.y = opts.angle || 0;
+    for (let i = -2; i <= 2; i++) {
+      const pl = new THREE.Mesh(plankGeo, topMat); pl.position.set(i * 0.34, -0.04, trand(-0.04, 0.04)); pl.rotation.y = trand(-0.04, 0.04);
+      pl.castShadow = pl.receiveShadow = true; deck.add(pl);
+    }
+    for (const zz of [-0.62, 0.62]) { const bm = new THREE.Mesh(beamGeo2, darkWood); bm.position.set(0, -0.14, zz); deck.add(bm); }
+    for (const zz of [-0.84, 0.84]) {
+      for (const xx of [-0.78, 0.78]) { const po = new THREE.Mesh(postGeo, darkWood); po.position.set(xx, 0.2, zz); po.castShadow = true; deck.add(po); }
+      const rope = new THREE.Mesh(ropeGeo, ropeMat); rope.rotation.z = Math.PI / 2; rope.position.set(0, 0.38, zz); deck.add(rope);
+    }
+    g.add(deck);
+  } else {
+    const col = type === 'stone' ? new THREE.Color(0xa9aec6).offsetHSL(0, 0, trand(-0.03, 0.03)) : biomeColor(x, z);
+    topMat = new THREE.MeshStandardMaterial({ color: col, flatShading: true, roughness: type === 'stone' ? .6 : .85 });
+    const top = new THREE.Mesh(topGeo, topMat); top.receiveShadow = true; top.castShadow = true;
+    const base = new THREE.Mesh(baseGeos[trng() * 4 | 0], rockMats[trng() * 4 | 0]); base.castShadow = true; base.receiveShadow = true;
+    g.add(top, base);
+  }
+  if (type === 'stone') {   // a resting stone: carved glowing ring
+    const ring = new THREE.Mesh(runeRingGeo, runeMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.01; g.add(ring);
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2 + Math.PI / 6;
+      const d = new THREE.Mesh(rockGeo, runeMat); d.scale.setScalar(0.35); d.position.set(Math.cos(a) * 0.56, 0.02, Math.sin(a) * 0.56); g.add(d);
+    }
+  }
 
   if (type === 'plain' && !opts.bare) {
     const roll = trng();
-    if (roll < 0.28) {
+    const biome = Math.round(biomeT(x, z));
+    if (biome === 2 && roll < 0.2) {               // sand: cacti
+      const c = new THREE.Group();
+      const a = trand(0, Math.PI * 2), d = trand(0.5, 0.65);
+      c.position.set(Math.cos(a) * d, 0, Math.sin(a) * d); c.scale.setScalar(trand(0.8, 1.2)); c.rotation.y = trand(0, 6);
+      const body = new THREE.Mesh(cactusGeo, cactusMat); body.castShadow = true; c.add(body);
+      for (const sd of [-1, 1]) {
+        if (trng() < 0.3) continue;
+        const arm = new THREE.Mesh(armGeo, cactusMat); arm.position.set(0.12 * sd, trand(0.25, 0.4), 0); c.add(arm);
+        const el = new THREE.Mesh(armGeo, cactusMat); el.scale.y = 0.5; el.rotation.z = Math.PI / 2; el.position.set(0.07 * sd, arm.position.y - 0.1, 0); c.add(el);
+      }
+      g.add(c);
+    } else if ((biome === 3 || biome === 4) && roll < 0.24) {   // pink & lilac: crystal clusters
+      const c = new THREE.Group();
+      const a = trand(0, Math.PI * 2), d = trand(0.5, 0.65);
+      c.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+      const mat = crystalMats[trng() * 3 | 0];
+      const n = 2 + (trng() * 3 | 0);
+      for (let i = 0; i < n; i++) {
+        const cr = new THREE.Mesh(crystalGeo, mat);
+        cr.position.set(trand(-0.1, 0.1), 0, trand(-0.1, 0.1)); cr.rotation.set(trand(-0.4, 0.4), trand(0, 3), trand(-0.4, 0.4));
+        cr.scale.setScalar(trand(0.6, 1.1)); cr.castShadow = true; c.add(cr);
+      }
+      g.add(c);
+    } else if (roll < 0.28) {
       const n = trng() < 0.35 ? 2 : 1;
       for (let i = 0; i < n; i++) {
         const tr = new THREE.Group();
@@ -458,6 +535,7 @@ function createTile(q, r, type = 'plain', opts = {}) {
         const trunk = new THREE.Mesh(trunkGeo, trunkMat);
         const leaf = new THREE.Mesh(leafGeo, leafMats[trng() * 4 | 0]); leaf.castShadow = true;
         tr.add(trunk, leaf); g.add(tr);
+        if (biome === 5) tr.add(new THREE.Mesh(snowCapGeo, snowMat));
       }
     } else if (roll < 0.42) {
       for (let i = 0; i < 2; i++) {
@@ -469,7 +547,7 @@ function createTile(q, r, type = 'plain', opts = {}) {
     }
   }
   let item = null;
-  if (type !== 'plain') { item = makeItem(type); g.add(item); }
+  if (type === 'gem' || type === 'time' || type === 'heart') { item = makeItem(type); g.add(item); }
 
   g.position.set(x, baseY - 9, z);
   scene.add(g);
@@ -479,11 +557,17 @@ function createTile(q, r, type = 'plain', opts = {}) {
   return t;
 }
 
-// Winding chasms: zero-set bands of two warped sine fields, with periodic bridges.
-function isChasm(x, z) {
-  const n = Math.sin(x * 0.21 + NP[0] + 1.8 * Math.sin(z * 0.1 + NP[1])) + Math.sin(z * 0.19 + NP[2] + 1.8 * Math.sin(x * 0.12 + NP[3]));
-  const bridge = Math.sin(x * 0.55 + NP[1]) * Math.sin(z * 0.55 + NP[3]) > 0.2;
-  return Math.abs(n) < 0.36 && !bridge;
+// Winding chasms: zero-set bands of two warped sine fields. Where the bridge field crosses a band,
+// a plank bridge spans it instead. Returns 0 (ground), 1 (chasm) or 2 (bridge).
+const chasmField = (x, z) => Math.sin(x * 0.21 + NP[0] + 1.8 * Math.sin(z * 0.1 + NP[1])) + Math.sin(z * 0.19 + NP[2] + 1.8 * Math.sin(x * 0.12 + NP[3]));
+function chasmKind(x, z) {
+  if (Math.abs(chasmField(x, z)) >= 0.36) return 0;
+  return Math.sin(x * 0.55 + NP[1]) * Math.sin(z * 0.55 + NP[3]) > 0.2 ? 2 : 1;
+}
+// planks run across the direction you walk over the bridge (the field's gradient)
+function bridgeAngle(x, z) {
+  const e = 0.3, gx = chasmField(x + e, z) - chasmField(x - e, z), gz = chasmField(x, z + e) - chasmField(x, z - e);
+  return -Math.atan2(gz, gx);
 }
 
 function ensureWorld(cq, cr, safe = false) {
@@ -498,18 +582,22 @@ function ensureWorld(cq, cr, safe = false) {
       const d = hdist(q, r, cq, cr);
       const holeP = Math.min(0.16, 0.07 + hdist(q, r, 0, 0) * 0.002);   // sparser farther out
       const isSafe = safe && d <= 2;
+      let type = 'plain', angle = 0;
       if (!isSafe) {
         const { x, z } = hx(q, r);
-        if (isChasm(x, z) || trng() < holeP) continue;
+        const kind = chasmKind(x, z);
+        if (kind === 1) continue;
+        if (kind === 2) { type = 'bridge'; angle = bridgeAngle(x, z); }
+        else if (trng() < holeP) continue;
       }
-      let type = 'plain';
-      if (!isSafe) {
+      if (!isSafe && type === 'plain') {
         const roll = trng();
-        if (roll < 0.07) type = 'gem';
-        else if (roll < 0.085) type = 'time';
-        else if (roll < 0.093) type = 'heart';
+        if (roll < 0.03) type = 'stone';
+        else if (roll < 0.10) type = 'gem';
+        else if (roll < 0.115) type = 'time';
+        else if (roll < 0.123) type = 'heart';
       }
-      createTile(q, r, type, { flat: isSafe && d === 0, bare: isSafe && d === 0 });
+      createTile(q, r, type, { flat: isSafe && d === 0, bare: isSafe && d === 0, angle });
     }
   }
   trng = Math.random;
@@ -747,6 +835,7 @@ function spawnShade() {
   scene.add(g);
   shades.push({ q, r, g, from: pos.clone(), anim: 1, step: shadeInterval() * 1.2, born: 0, phase: rand(0, 6) });
   sfx.spawn();
+  tip('shade', '☠ A shade is hunting you. Hop onto it to banish it!');
 }
 function removeShade(s, color = 0x9b5cff) {
   scene.remove(s.g);
@@ -945,7 +1034,7 @@ function positionLabels() {
   if (state === 'play' && bossActive() && boss.rune && boss.intro <= 0 && !boss.finishing) {
     tgt = { tile: boss.rune, text: '⚔ ' + boss.words[boss.idx], low: false, rune: true };
   } else if (state === 'play' && beacon && !boss) {
-    tgt = { tile: beacon.tile, text: `★ ${Math.ceil(beacon.time)}s${beaconChain ? ' · ×' + (beaconChain + 1) : ''}`, low: beacon.time < 4, rune: false };
+    tgt = { tile: beacon.tile, text: `★ BONUS ${Math.ceil(beacon.time)}s${beaconChain ? ' · ×' + (beaconChain + 1) : ''}`, low: beacon.time < 4, rune: false };
   }
   if (tgt) {
     const b = tgt.tile;
@@ -1018,6 +1107,7 @@ function spawnBeacon() {
   const time = 5 + path * hopTime() * 1.35;
   beacon = { tile: t, g, star, halo, time, max: time };
   sfx.beacon();
+  tip('beacon', '★ Reach the gold beacon before it fades for bonus points!');
   return true;
 }
 function clearBeacon() {
@@ -1176,9 +1266,9 @@ function undoom() {
 function windup() {
   const b = boss, pt = player.tile;
   const targets = [];
-  if (pt && pt.state === 'solid' && pt !== b.rune) targets.push(pt);
+  if (pt && pt.state === 'solid' && pt !== b.rune && pt.type !== 'stone') targets.push(pt);
   const ns = DIRS.map(([dq, dr]) => tiles.get(key(player.q + dq, player.r + dr)))
-    .filter(t => t && t.state === 'solid' && t !== b.rune).sort(() => Math.random() - 0.5);
+    .filter(t => t && t.state === 'solid' && t !== b.rune && t.type !== 'stone').sort(() => Math.random() - 0.5);
   // always leave at least one neighbor standing
   targets.push(...ns.slice(0, Math.max(0, Math.min(ns.length - 1, 2 + b.level))));
   for (const t of targets) t.doom = true;
@@ -1388,6 +1478,14 @@ function breakStreak() {
   $('#streak').textContent = '0';
   $('#streak').style.setProperty('--fs', '26px');
 }
+let tipsSeen = {};
+try { tipsSeen = JSON.parse(safeGet('hextyper-tips') || '{}'); } catch (e) {}
+function tip(id, text) {   // a one-time hint the first time you meet something
+  if (tipsSeen[id] || state !== 'play') return;
+  tipsSeen[id] = 1; safeSet('hextyper-tips', JSON.stringify(tipsSeen));
+  const el = $('#tip'); el.textContent = ''; void el.offsetWidth; el.textContent = text;
+  clearTimeout(tip.t); tip.t = setTimeout(() => { el.textContent = ''; }, 5000);
+}
 function popup(text, worldPos, cls = '') {
   const [sx, sy] = project(worldPos.x, worldPos.y, worldPos.z);
   const el = document.createElement('div');
@@ -1540,6 +1638,8 @@ function land() {
   burst(new THREE.Vector3(t.x, topOf(t) + 0.05, t.z), t.baseColor, 8, 2.2, 0.6);
   sfx.land();
   player.fuseMax = computeFuse(); player.fuse = player.fuseMax;
+  player.rest = t.type === 'stone' ? 8 : 0;
+  if (t.type === 'stone') tip('stone', '◈ A resting stone. Catch your breath and plan your path.');
   if (wasDrop) return;
   if (t.item) collect(t);
   if (beacon && beacon.tile === t) reachBeacon(t);
@@ -1566,6 +1666,7 @@ function collect(t) {
     const pts = Math.round(250 * multiplier() * paceBonus()); score += pts;
     popup('◆ +' + pts, pos.clone().setY(pos.y + 0.6), 'gem'); burst(pos, 0xff5ad1, 24, 4, 3); sfx.gem();
   } else if (t.type === 'time') {
+    tip('time', '⧗ Time slows down for a few seconds');
     slowmo = 6; document.body.classList.add('slow');
     popup('⧗ SLOW TIME', pos.clone().setY(pos.y + 0.6), 'time'); burst(pos, 0x5ce1ff, 24, 4, 3); sfx.time();
   } else if (t.type === 'heart') {
@@ -1876,8 +1977,9 @@ function update(dt) {
       player.rig.scale.set(1 + 0.25 * s, 1 - 0.3 * s + bob, 1 + 0.25 * s);
 
       if (playing) {
-        const burn = (choices.length ? 1 : 4) * ts * (bossActive() && boss.intro > 0 ? 0 : 1)
+        let burn = (choices.length ? 1 : 4) * ts * (bossActive() && boss.intro > 0 ? 0 : 1)
           * (buffer ? 1 - gentle() : 1);   // beginners: the ground waits while you're mid-word
+        if (t.type === 'stone' && player.rest > 0) { player.rest -= dt; burn = 0; }   // resting stone: time stands still for a while
         player.fuse -= dt * burn;
         const p = clamp(player.fuse / player.fuseMax, 0, 1);
         t.topMat.color.copy(t.baseColor).lerp(RED, clamp((0.55 - p) / 0.55, 0, 1) * 0.85);
@@ -1927,11 +2029,13 @@ function update(dt) {
 
   // ---- fuse ring
   if (playing && player.tile && !player.hop && !player.falling) {
-    const p = clamp(player.fuse / player.fuseMax, 0, 1);
+    const resting = player.tile.type === 'stone' && player.rest > 0;
+    const p = resting ? player.rest / 8 : clamp(player.fuse / player.fuseMax, 0, 1);
     ring.visible = true;
     ring.position.set(player.tile.x, topOf(player.tile) + 0.02, player.tile.z);
     ringMat.uniforms.p.value = p;
-    ringMat.uniforms.col.value.setHSL(0.36 * p, 0.95, 0.6);
+    if (resting) ringMat.uniforms.col.value.set(0x5ce1ff);   // blue: resting, the clock is stopped
+    else ringMat.uniforms.col.value.setHSL(0.36 * p, 0.95, 0.6);
   } else ring.visible = false;
 
   // ---- beacon
@@ -1951,7 +2055,7 @@ function update(dt) {
         s.step = shadeInterval();
         const cur = hdist(s.q, s.r, player.q, player.r);
         let opts = DIRS.map(([dq, dr]) => [s.q + dq, s.r + dr])
-          .filter(([q, r]) => !shades.some(o => o !== s && o.q === q && o.r === r));
+          .filter(([q, r]) => !shades.some(o => o !== s && o.q === q && o.r === r) && tiles.get(key(q, r))?.type !== 'stone');
         const closer = opts.filter(([q, r]) => hdist(q, r, player.q, player.r) < cur);
         if (closer.length) opts = closer;
         if (opts.length) {
