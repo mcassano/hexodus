@@ -825,7 +825,7 @@ const player = { g: new THREE.Group(), rig: new THREE.Group(), q: 0, r: 0, tile:
    in one run or over all your runs. Fresh items (and better ones
    re-earned) go on your blob for the next run. Menus: ↑↓ slot, ←→ item.
    ================================================================ */
-const SLOTS = ['head', 'face', 'body', 'back'];
+const SLOTS = ['head', 'face', 'body', 'back', 'pet'];
 // Listed least → most prestigious within each slot. life: lifetime goal (counted over all runs).
 const ITEMS = [
   { slot: 'head', id: 'cap', name: 'Baseball Cap', why: 'Played your first run', life: true, test: (r, L) => L.runs >= 1 },
@@ -879,6 +879,14 @@ const ITEMS = [
   { slot: 'back', id: 'cape', name: 'Hero Cape', why: 'Broke 3 Wardens in total', life: true, test: (r, L) => L.wardens >= 3 },
   { slot: 'back', id: 'wings', name: 'Wings', why: 'Hopped 150 times in one run', test: r => r.hops >= 150 },
   { slot: 'back', id: 'lantern', name: 'Lantern', why: "Finished all quests on 5 days", life: true, test: (r, L) => (L.questDays || 0) >= 5 },
+  { slot: 'pet', id: 'babyblob', name: 'Baby Blob', why: 'Played your first run', life: true, test: (r, L) => L.runs >= 1 },
+  { slot: 'pet', id: 'puppy', name: 'Puppy', why: 'Hopped 300 times in total', life: true, test: (r, L) => L.hops >= 300 },
+  { slot: 'pet', id: 'kitty', name: 'Kitty', why: 'Rested on 5 stones in total', life: true, test: (r, L) => L.stones >= 5 },
+  { slot: 'pet', id: 'duckling', name: 'Duckling', why: 'Crossed 5 bridges in total', life: true, test: (r, L) => L.bridges >= 5 },
+  { slot: 'pet', id: 'bunnypet', name: 'Bunny', why: 'Collected 20 gems in total', life: true, test: (r, L) => L.gems >= 20 },
+  { slot: 'pet', id: 'balloon', name: 'Balloon', why: 'Reached a 30 streak', test: r => r.maxStreak >= 30 },
+  { slot: 'pet', id: 'parrot', name: 'Parrot', why: 'Zapped 10 shades in total', life: true, test: (r, L) => L.shades >= 10 },
+  { slot: 'pet', id: 'dragon', name: 'Baby Dragon', why: 'Broke 2 Wardens in total', life: true, test: (r, L) => L.wardens >= 2 },
   { slot: 'back', id: 'jetpack', name: 'Jetpack', why: 'Reached a 120 WPM pace', test: r => r.peakWpm >= 120 },
 ];
 const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
@@ -887,11 +895,11 @@ const HEAD_ICON = { cap: '🧢', beanie: '🧶', bucket: '👒', party: '🎉', 
   mushroom: '🍄', explorer: '🧭', tophat: '🎩', pirate: '🏴‍☠️', propeller: '🚁', gradcap: '🎓', antlers: '🦌', viking: '🪓', crown: '👑', halo: '😇', wizard: '🧙', flame: '🔥' };
 
 // lifetime stats (for lifetime goals)
-let life = { runs: 0, hops: 0, letters: 0, wardens: 0, stones: 0, shades: 0, spaceHops: 0, days: [] };
+let life = { runs: 0, hops: 0, letters: 0, wardens: 0, stones: 0, shades: 0, spaceHops: 0, gems: 0, bridges: 0, days: [] };
 try { life = { ...life, ...JSON.parse(safeGet('hextyper-life') || '{}') }; } catch (e) {}
 const saveLife = () => safeSet('hextyper-life', JSON.stringify(life));
 
-let wardrobe = { unlocked: [], equip: { head: null, face: null, body: null, back: null } };
+let wardrobe = { unlocked: [], equip: { head: null, face: null, body: null, back: null, pet: null } };
 try {
   const w = JSON.parse(safeGet('hextyper-wardrobe') || 'null');
   if (w) wardrobe = { unlocked: w.unlocked || [], equip: { ...wardrobe.equip, ...(w.equip || {}) } };
@@ -1265,6 +1273,62 @@ function buildItem(id) {
       g.userData.tick = () => wings.forEach(([w, s]) => { w.rotation.z = (0.3 + Math.sin(clock * 6) * 0.25) * s; });
       break;
     }
+    /* ---------- pets (built at the origin, standing on y=0, facing +z) ---------- */
+    case 'babyblob': {
+      const b = add(sph(0.2), new THREE.MeshStandardMaterial({ color: 0xffe27a, roughness: .35, emissive: 0x553300, emissiveIntensity: .2 }), 0, 0.2, 0);
+      b.scale.y = 0.95;
+      for (const s of [-1, 1]) add(sph(0.035), M(0x1b1240), 0.07 * s, 0.25, 0.17).scale.z = 0.6;
+      add(new THREE.ConeGeometry(0.06, 0.1, 4), M(0xff8ad8), 0.08, 0.4, 0).rotation.z = -0.9;
+      add(new THREE.ConeGeometry(0.06, 0.1, 4), M(0xff8ad8), -0.08, 0.4, 0).rotation.z = 0.9;
+      g.userData.ground = true;
+      break;
+    }
+    case 'puppy': case 'kitty': case 'bunnypet': {
+      const col = { puppy: 0xc8935a, kitty: 0x9a9aaa, bunnypet: 0xf4f1ea }[id], dark = { puppy: 0x6b4423, kitty: 0x55556a, bunnypet: 0xffb3c8 }[id];
+      const c = M(col);
+      add(sph(0.17), c, 0, 0.17, -0.06).scale.set(0.9, 0.85, 1.25);
+      const headY = 0.33;
+      add(sph(0.13), c, 0, headY, 0.13);
+      for (const s of [-1, 1]) add(sph(0.022), M(0x1b1240), 0.05 * s, headY + 0.03, 0.24);
+      add(sph(0.025), M(0x222222), 0, headY - 0.02, 0.26);
+      if (id === 'puppy') { for (const s of [-1, 1]) { const e = add(sph(0.06), M(dark), 0.12 * s, headY, 0.1); e.scale.set(0.5, 1.4, 0.8); e.rotation.z = 0.3 * s; } }
+      if (id === 'kitty') { for (const s of [-1, 1]) add(new THREE.ConeGeometry(0.05, 0.1, 4), c, 0.07 * s, headY + 0.12, 0.12); }
+      if (id === 'bunnypet') { for (const s of [-1, 1]) { const e = add(sph(0.045), c, 0.05 * s, headY + 0.17, 0.1); e.scale.set(0.8, 3, 0.6); add(sph(0.03), M(dark), 0.05 * s, headY + 0.17, 0.125).scale.set(0.7, 2.6, 0.4); } }
+      const tail = id === 'bunnypet' ? add(sph(0.06), M(0xffffff), 0, 0.2, -0.27) : add(new THREE.ConeGeometry(0.035, 0.22, 6), M(id === 'kitty' ? col : dark), 0, 0.28, -0.25);
+      if (id !== 'bunnypet') tail.rotation.x = -0.7;
+      g.userData.tail = tail; g.userData.ground = true; g.userData.hopper = id === 'bunnypet';
+      break;
+    }
+    case 'duckling': {
+      const y = M(0xffd84a);
+      add(sph(0.16), y, 0, 0.16, -0.03).scale.set(0.9, 0.85, 1.2);
+      add(sph(0.11), y, 0, 0.32, 0.1);
+      add(new THREE.ConeGeometry(0.04, 0.1, 4), M(0xff8a1a), 0, 0.3, 0.23).rotation.x = Math.PI / 2;
+      for (const s of [-1, 1]) { add(sph(0.02), M(0x1b1240), 0.045 * s, 0.35, 0.19); add(sph(0.07), y, 0.13 * s, 0.17, -0.04).scale.set(0.4, 0.7, 1.2); }
+      g.userData.ground = true;
+      break;
+    }
+    case 'parrot': case 'dragon': {
+      const body = M(id === 'parrot' ? 0x2fbf5a : 0x8a5cff), headC = M(id === 'parrot' ? 0xe0314f : 0x9b6cff);
+      add(sph(0.13), body, 0, 0, -0.02).scale.set(0.85, 0.9, 1.3);
+      add(sph(0.1), headC, 0, 0.12, 0.12);
+      for (const s of [-1, 1]) add(sph(0.02), M(0x1b1240), 0.045 * s, 0.15, 0.2);
+      add(new THREE.ConeGeometry(0.035, 0.09, 4), M(id === 'parrot' ? 0xffd23f : 0xffe9a8), 0, 0.1, 0.23).rotation.x = Math.PI / 2;
+      if (id === 'dragon') for (const s of [-1, 1]) add(new THREE.ConeGeometry(0.02, 0.08, 4), M(0xffe9a8), 0.05 * s, 0.22, 0.1);
+      const wings = [-1, 1].map(s => { const w = new THREE.Group(); w.position.set(0.1 * s, 0.03, -0.02); g.add(w);
+        const m = add(sph(0.12), M(id === 'parrot' ? 0x1f8fff : 0xc9a7ff), 0.1 * s, 0, 0, w); m.scale.set(1.3, 0.2, 0.8); return [w, s]; });
+      add(new THREE.ConeGeometry(0.05, 0.22, 4), body, 0, -0.04, -0.22).rotation.x = -Math.PI / 2 - 0.4;
+      g.userData.tick = () => wings.forEach(([w, s]) => { w.rotation.z = s * Math.sin(clock * 16) * 0.6; });
+      g.userData.fly = true;
+      break;
+    }
+    case 'balloon': {
+      const b = add(sph(0.22), new THREE.MeshStandardMaterial({ color: 0xff3b6b, roughness: .2, metalness: .1 }), 0, 0, 0); b.scale.y = 1.2;
+      add(new THREE.ConeGeometry(0.04, 0.06, 6), M(0xd62839), 0, -0.28, 0).rotation.x = Math.PI;
+      add(cyl(0.004, 0.004, 0.9, 3), M(0xffffff), 0, -0.75, 0);
+      g.userData.fly = true; g.userData.balloon = true;
+      break;
+    }
     case 'jetpack': {
       const metal = M(0xb8c0d0, { metalness: .7, roughness: .3 });
       const flames = [];
@@ -1284,15 +1348,43 @@ function buildItem(id) {
 function applyOutfit() {
   player.outfit ??= {};
   for (const slot of SLOTS) {
-    if (player.outfit[slot]) { player.rig.remove(player.outfit[slot]); player.outfit[slot] = null; }
+    if (player.outfit[slot]) { player.outfit[slot].parent?.remove(player.outfit[slot]); player.outfit[slot] = null; }
     const id = wardrobe.equip[slot];
-    if (id && ITEM[id]) { player.outfit[slot] = buildItem(id); player.rig.add(player.outfit[slot]); }
+    if (!id || !ITEM[id]) continue;
+    player.outfit[slot] = buildItem(id);
+    if (slot === 'pet') {   // pets follow you around in the world
+      const pg = player.outfit.pet, P = player.g.position;
+      pg.position.set(P.x + 0.8, P.y, P.z); pg.scale.setScalar(1.5); scene.add(pg);
+    } else player.rig.add(player.outfit[slot]);
   }
   player.stalk.visible = player.bulb.visible = !player.outfit.head;
 }
 const visibleSlots = () => SLOTS.filter(s => ITEMS.some(i => i.slot === s && wardrobe.unlocked.includes(i.id)));
 let fitT = 0, fitStart = 0;
 const fitSlot = () => visibleSlots()[selSlot] || 'head';
+// Your pet trots (or flutters) along behind you; on the menus it sits beside you.
+function updatePet(dt) {
+  const pet = player.outfit?.pet; if (!pet) return;
+  const u = pet.userData, P = player.g.position;
+  const yaw = player.g.rotation.y;
+  let tx, tz, ty;
+  if (showcase) { tx = P.x + 0.8; tz = P.z - 0.8; }   // beside you, toward the camera's right
+  else { tx = P.x - Math.sin(yaw) * 0.85 + Math.cos(yaw) * 0.45; tz = P.z - Math.cos(yaw) * 0.85 - Math.sin(yaw) * 0.45; }
+  const ground = player.tile ? topOf(player.tile) : P.y;
+  ty = u.fly ? Math.max(P.y, ground) + (u.balloon ? 1.5 : 1.0) + Math.sin(clock * 2.4) * 0.12 : Math.min(P.y, ground + 0.6);
+  const dx = tx - pet.position.x, dz = tz - pet.position.z, dist = Math.hypot(dx, dz);
+  if (dist > 6) { pet.position.set(tx, ty, tz); }   // you warped: so does your pet
+  const k = 1 - Math.exp(-dt * (u.fly ? 3 : 5));
+  pet.position.x += dx * k; pet.position.z += dz * k;
+  u.moving = dist > 0.12;
+  const hop = !u.fly && (u.moving || u.hopper) ? Math.abs(Math.sin(clock * (u.hopper ? 7 : 11))) * (u.moving ? 0.18 : 0.06) : 0;
+  pet.position.y += ((ty + hop) - pet.position.y) * Math.min(1, dt * 12);
+  const face = showcase ? Math.PI / 4 + Math.sin(clock * 0.8) * 0.25 : u.moving ? Math.atan2(dx, dz) : yaw;   // on menus: look at you
+  let dA = face - pet.rotation.y; dA = Math.atan2(Math.sin(dA), Math.cos(dA)); pet.rotation.y += dA * Math.min(1, dt * 8);
+  if (u.tail) u.tail.rotation.z = Math.sin(clock * (u.moving ? 14 : 5)) * 0.5;
+  if (u.balloon) pet.rotation.z = Math.sin(clock * 1.3) * 0.12;
+  u.tick?.(dt);
+}
 const FIT_VIEW = { head: { zoom: 4.0, y: 0.85 }, face: { zoom: 4.8, y: 0.5 }, body: { zoom: 4.0, y: 0.3 }, back: { zoom: 3.8, y: 0.45 }, pet: { zoom: 3.2, y: 0.4 } };   // "trying things on": close-up for a few seconds after a wardrobe key
 function startFitting() { if (fitT <= 0) fitStart = clock; fitT = 7; }
 function cycleItem(dir) {
@@ -2767,11 +2859,11 @@ function gameOver() {
 
   // wardrobe: lifetime stats, then whatever this run earned
   life.runs++; life.hops += hops; life.letters += correct; life.wardens += runKills; life.stones += R.stones;
-  life.shades += R.shades; life.spaceHops += R.spaceHops;
+  life.shades += R.shades; life.spaceHops += R.spaceHops; life.gems += R.gems; life.bridges += R.bridges;
   const day = NET.date || new Date().toISOString().slice(0, 10);
   if (!life.days.includes(day)) life.days = [...life.days, day].slice(-60);
   saveLife();
-  const fresh = earnItems({ ...R, score, hops, kills: runKills, flawless: runFlawless, maxTier: runMaxTier, peakWpm: wpmOf(peakPace),
+  const fresh = earnItems({ ...R, score, hops, maxStreak, kills: runKills, flawless: runFlawless, maxTier: runMaxTier, peakWpm: wpmOf(peakPace),
     isBest, accuracy: acc, typos: errors, time: playTime, zone, top1: false });
   let hatMsg = '';
   if (fresh.length) {
@@ -3027,7 +3119,7 @@ function update(dt) {
     } else if (player.rig.position.y || player.rig.rotation.z || player.rig.rotation.y) {
       player.rig.position.y = 0; player.rig.rotation.z = 0; player.rig.rotation.y = 0;
     }
-    for (const slot of SLOTS) player.outfit?.[slot]?.userData.tick?.(dt);
+    for (const slot of SLOTS) if (slot !== 'pet') player.outfit?.[slot]?.userData.tick?.(dt);
     let dA = player.face - player.g.rotation.y;
     dA = Math.atan2(Math.sin(dA), Math.cos(dA));
     player.g.rotation.y += dA * Math.min(1, dt * 14);
@@ -3112,6 +3204,7 @@ function update(dt) {
   }
   if (showcase) {
     want.y = P.y + (fit ? fit.y : 0.45);
+    if (fit === FIT_VIEW.pet && player.outfit?.pet) { want.x += 0.4; want.z -= 0.4; }
     if (wideMenu) {  // menus sit on the right; slide the blob to the left third
       const s = 0.42 * camera.right / wantZoom / Math.SQRT2;
       want.x += s; want.z -= s;
@@ -3147,6 +3240,7 @@ function update(dt) {
   updateLasers(frozen ? 0 : dt);
   updateSpire(frozen ? 0 : dt);
   updateCompanions(frozen ? 0 : dt);
+  updatePet(frozen ? 0 : dt);
   positionLabels();
   if (playing && ((clock * 4) | 0) !== ((clock - dt) * 4 | 0)) hud();
 }
