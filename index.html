@@ -67,6 +67,21 @@
   #sentence .hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff3b6b, #ff9a3b); transition: width .4s; }
   #sentence .who { font: 700 11px 'Fredoka'; letter-spacing: .3em; color: #ff8fa8; margin-bottom: 2px; }
 
+  #picker { position: absolute; transform: translate(-50%, -100%); z-index: 5; text-align: center; }
+  #picker.hidden { display: none; }
+  #picker .ptitle { font: 700 15px 'Fredoka'; letter-spacing: .2em; color: #ffd23f; margin-bottom: 8px; text-shadow: 0 2px 0 rgba(0,0,0,.4); }
+  #picker .ptitle span { color: var(--muted); letter-spacing: .08em; font-size: 12px; }
+  #picker .cards { display: flex; gap: 12px; }
+  #picker .card { width: 170px; background: rgba(16,10,38,.92); border: 2px solid rgba(255,255,255,.2); border-radius: 16px; padding: 12px 12px 10px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); transition: transform .12s, opacity .12s, border-color .12s; animation: cardin .35s ease-out backwards; }
+  #picker .card:nth-child(2) { animation-delay: .07s; } #picker .card:nth-child(3) { animation-delay: .14s; }
+  @keyframes cardin { from { opacity: 0; transform: translateY(20px) scale(.9); } }
+  #picker .card.hot { border-color: var(--good); transform: scale(1.06); } #picker .card.dim { opacity: .35; }
+  #picker .pi { font-size: 28px; } #picker .card b { display: block; font-size: 16px; margin: 2px 0 4px; } #picker .card b small { color: var(--next); }
+  #picker .card p { font-size: 12px; color: #cfc6f2; margin: 0 0 8px; min-height: 30px; line-height: 1.3; }
+  #picker .pw { font: 800 20px 'JetBrains Mono', monospace; color: #fff; } #picker .pw .d { color: var(--good); }
+  body.picking #labels .lbl { opacity: .12; }
+  #powers { margin-top: 3px; font-size: 15px; letter-spacing: 4px; } #powers small { font-size: 10px; color: var(--next); letter-spacing: 0; }
   #journey { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(440px, 46vw); text-align: center;
     background: rgba(16, 10, 38, .72); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 6px 30px 7px 14px; }
   #journey #jtext { color: #e8e2ff; }
@@ -222,7 +237,7 @@
 <canvas id="c"></canvas>
 <div id="vignette"></div>
 <div id="hype"></div>
-<div id="labels"><div id="spirePtr" class="hidden"><span>➤</span><em>🗼</em></div><div id="sentence" class="hidden"></div><div id="btag" class="hidden"></div><div id="compass" class="hidden"><span>➤</span></div></div>
+<div id="labels"><div id="picker" class="hidden"></div><div id="spirePtr" class="hidden"><span>➤</span><em>🗼</em></div><div id="sentence" class="hidden"></div><div id="btag" class="hidden"></div><div id="compass" class="hidden"><span>➤</span></div></div>
 <div id="pops"></div>
 <div id="hud" class="hidden">
   <div class="tl"><div class="score" id="score">0</div><div class="sub">BEST <span id="best">0</span></div></div>
@@ -232,6 +247,7 @@
     <div id="streakWrap"><div id="streak">0</div></div>
     <div id="tierName"></div>
     <div id="pace"></div>
+    <div id="powers"></div>
   </div>
   <div class="tr"><div class="sub" id="zone">ZONE 1</div></div>
   <div id="journey" class="hidden"><div class="jbar"><i id="jfill"></i><b id="jblob"></b><span>🗼</span></div><div class="sub" id="jtext"></div></div>
@@ -1362,7 +1378,58 @@ const shadeSpawnInterval = () => Math.max(3.5, 9 / tide());   // you can fight b
 
 /* ---------- Laser: finish a word and blast every shade in range of where you land.
    Longer words reach farther: 3-4 letters 1 hex, 5-6 letters 2 hexes, 7+ letters 3 hexes. */
-const zapRange = w => w.length <= 4 ? 1 : w.length <= 6 ? 2 : 3;
+const zapRange = w => (w.length <= 4 ? 1 : w.length <= 6 ? 2 : 3) + (powers.laser || 0);
+
+/* ---------- Powers: picked at milestones by typing their name; they stack for the run ---------- */
+const POWERS = {
+  laser: { icon: '⚡', name: 'Long Laser', desc: 'Your laser reaches one hex farther', max: 3 },
+  magnet: { icon: '🧲', name: 'Magnet', desc: 'Also grab pickups next to where you land', max: 1 },
+  stone: { icon: '◈', name: 'Stone Skin', desc: 'Resting stones last twice as long', max: 2 },
+  heart: { icon: '♥', name: 'Second Wind', desc: 'One more heart, right now', max: 9 },
+  beacon: { icon: '★', name: 'Beacon Sense', desc: 'Beacons last half again as long', max: 2 },
+  ward: { icon: '🛡', name: 'Ward', desc: 'Blocks the next shade that catches you (recharges at each Spire)', max: 3 },
+  quick: { icon: '⏱', name: 'Quick Feet', desc: 'A little more time on every tile', max: 3 },
+};
+let powers = {}, wardCharges = 0, picking = null;
+function offerPowers() {
+  if (state !== 'play' || picking) return;
+  const open = Object.keys(POWERS).filter(k => (powers[k] || 0) < POWERS[k].max).sort(() => Math.random() - 0.5).slice(0, 3);
+  if (!open.length) return;
+  picking = { cards: open, buf: '' };
+  buffer = ''; document.body.classList.add('picking');
+  renderPicker();
+  [0, 4, 7, 11].forEach((n, i) => tone(523 * 2 ** (n / 12), 0.3, 'sine', 0.05, 1, i * 0.07));
+}
+function renderPicker() {
+  const el = $('#picker');
+  if (!picking) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="ptitle">CHOOSE A POWER <span>· type its name</span></div><div class="cards">` + picking.cards.map(k => {
+    const p = POWERS[k], hit = picking.buf && k.startsWith(picking.buf), lv = powers[k] || 0;
+    return `<div class="card${hit ? ' hot' : picking.buf ? ' dim' : ''}" data-word="${k}"><div class="pi">${p.icon}</div><b>${p.name}${lv ? ` <small>${lv + 1}</small>` : ''}</b>` +
+      `<p>${p.desc}</p><div class="pw"><span class="d">${hit ? picking.buf : ''}</span>${k.slice(hit ? picking.buf.length : 0)}</div></div>`;
+  }).join('') + `</div>`;
+  const P = player.g.position, [px, py] = project(P.x, P.y, P.z);
+  el.style.left = px + 'px'; el.style.top = (py - 70) + 'px';
+}
+function pickType(ch) {
+  const cand = picking.buf + ch;
+  if (!picking.cards.some(k => k.startsWith(cand))) { sfx.err(); return; }
+  picking.buf = cand; sfx.key(cand.length - 1);
+  const done = picking.cards.find(k => k === cand);
+  if (done) choosePower(done); else renderPicker();
+}
+function choosePower(k) {
+  powers[k] = (powers[k] || 0) + 1;
+  if (k === 'heart') hearts++;
+  if (k === 'ward') wardCharges++;
+  picking = null; document.body.classList.remove('picking'); renderPicker();
+  bigPop(POWERS[k].icon + ' ' + POWERS[k].name.toUpperCase(), '#7dffb0', 44);
+  [0, 7, 12, 16].forEach((n, i) => tone(523 * 2 ** (n / 12), 0.2, 'triangle', 0.06, 0, i * 0.05));
+  player.squash = 1; player.fuseMax = computeFuse(); player.fuse = player.fuseMax;   // a fresh start after choosing
+  wordT0 = playTime;
+  hud();
+}
 const inZap = (t, w) => shades.some(s => hdist(s.q, s.r, t.q, t.r) <= zapRange(w));
 const laserGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); laserGeo.rotateX(Math.PI / 2);   // unit beam along +z
 const lasers = [];
@@ -1666,7 +1733,7 @@ function spawnBeacon() {
   const halo = new THREE.Mesh(haloGeo, starMat); halo.rotation.x = Math.PI / 2; halo.position.y = 0.1;
   g.add(beam, star, halo);
   t.g.add(g);
-  const time = 5 + path * hopTime() * 1.35;
+  const time = (5 + path * hopTime() * 1.35) * (1 + 0.5 * (powers.beacon || 0));
   beacon = { tile: t, g, star, halo, time, max: time };
   sfx.beacon();
   tip('beacon', '★ Reach the gold beacon before it fades for bonus points!');
@@ -1859,6 +1926,7 @@ function bossDefeat() {
   renderSentence();
   assignWords(); player.fuseMax = computeFuse(); player.fuse = player.fuseMax;
   hud();
+  setTimeout(offerPowers, 1600);
 }
 
 function updateBoss(dt, ts) {
@@ -1934,6 +2002,8 @@ function hud() {
   const pe = $('#pace'), pb = paceBonus();
   pe.textContent = `⚡ ${wpmOf(pace)} WPM · ×${pb.toFixed(1)} pts`;
   pe.className = pb >= 2 ? 'blaze' : pb >= 1 ? 'fast' : '';
+  $('#powers').innerHTML = Object.entries(powers).map(([k, n]) =>
+    `<span title="${POWERS[k].name}">${POWERS[k].icon}${k === 'ward' ? `<small>${wardCharges}/${n}</small>` : n > 1 ? `<small>${n}</small>` : ''}</span>`).join('');
   $('#cbar').style.width = (m >= 8 ? 100 : (streak % 6) / 6 * 100) + '%';
   let h = '';
   for (let i = 0; i < Math.max(3, hearts); i++) h += i < hearts ? '♥' : '<span class="e">♥</span>';
@@ -2184,7 +2254,7 @@ function updateSpire(dt) {
 if (new URLSearchParams(location.search).has('spire')) window.__spireXY = () => { const { x, z } = hx(...currentSpire()); return project(x, 0, z); };
 function reachSpire() {
   spireLeg++; R.spires = (R.spires || 0) + 1;
-  const pts = Math.round(2000 * spireLeg * multiplier() * paceBonus());
+  const pts = Math.round(1500 * (1 + 0.5 * (spireLeg - 1)) * multiplier() * paceBonus());   // grows gently each leg
   score += pts;
   if (hearts < 5) hearts++;
   banner('SPIRE REACHED!', `+${pts.toLocaleString()}  ·  ♥ +1  ·  leg ${spireLeg + 1} begins`);
@@ -2194,7 +2264,9 @@ function reachSpire() {
   player.danceT = 3; shakeAmt = 0.5; sfx.defeat();
   sinkingSpires.push({ g: spireTower.g, t: 0 });
   spireTower = buildSpire(...currentSpire());
+  wardCharges = powers.ward || 0;   // wards recharge at every Spire
   hud();
+  setTimeout(offerPowers, 1400);
 }
 
 /* ================================================================
@@ -2257,7 +2329,7 @@ function computeFuse() {
   const avgLen = choices.length ? choices.reduce((a, c) => a + c.shown.length, 0) / choices.length : 5;
   const warm = paceWords < 8 ? 1.5 : 1;   // gentle warm-up while we learn your speed
   const kind = 1 + clamp((30 - wpmOf(pace)) / 30, 0, 0.4);   // extra slack for beginners (<30 WPM)
-  return (1.0 + avgLen / pace * 1.4) * warm * kind * (1 + gentle() * 1.5) / Math.pow(tide(), 0.6);
+  return (1.0 + avgLen / pace * 1.4) * warm * kind * (1 + gentle() * 1.5) * (1 + 0.25 * (powers.quick || 0)) / Math.pow(tide(), 0.6);
 }
 
 function startHop(t) {
@@ -2308,7 +2380,8 @@ function land() {
   burst(new THREE.Vector3(t.x, topOf(t) + 0.05, t.z), t.baseColor, 8, 2.2, 0.6);
   sfx.land();
   player.fuseMax = computeFuse(); player.fuse = player.fuseMax;
-  player.rest = t.type === 'stone' ? 8 : 0;
+  player.restMax = 8 * (1 + (powers.stone || 0));
+  player.rest = t.type === 'stone' ? player.restMax : 0;
   if (!wasDrop) { if (t.type === 'stone') R.stones++; if (wasBridge) R.bridges++; }
   trackRegion(t, false);
   if (t.type === 'stone') tip('stone', '◈ A resting stone. Catch your breath and plan your path.');
@@ -2316,6 +2389,7 @@ function land() {
   if (t.item) collect(t);
   const [sq, sr] = currentSpire();
   if (t.q === sq && t.r === sr) reachSpire();
+  if (powers.magnet) for (const [dq, dr] of DIRS) { const n = tiles.get(key(t.q + dq, t.r + dr)); if (n && n.item && n.state === 'solid') collect(n); }
   if (beacon && beacon.tile === t) reachBeacon(t);
   if (!boss && hops >= bossNext) startBoss();
   const s = shadeAt(t.q, t.r);
@@ -2445,6 +2519,7 @@ function startGame() {
   playTime = 0; slowmo = 0; zone = 1; buffer = ''; shadeTimer = 8; 
   curTier = 0; shownStreak = -1;
   runKills = 0; runFlawless = 0; runMaxTier = 0; showcase = false;
+  powers = {}; wardCharges = 0; picking = null; document.body.classList.remove('picking'); renderPicker();
   R = { regions: [], spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
   // start from (a little under) your last pace, then warm up quickly
   pace = clamp((+safeGet('hextyper-pace') || 1.6) * 0.8, 1.6, PACE_MAX); peakPace = pace; paceWords = 0;
@@ -2494,6 +2569,7 @@ function gameOver() {
       `<br><span style="font-size:13px">${shown.map(h => h.why).join(' · ')}</span></div>`;
   }
 
+  const spiresReached = spireLeg;   // read before the showcase resets the world
   const stats = { score, hops, peakWpm: Math.min(250, wpmOf(peakPace)), avgWpm: Math.min(250, wpm), accuracy: acc, kills: runKills,
     hat: wardrobe.equip.head || null, durationMs: Math.round(playTime * 1000), log: runLog };
   post = NET.board && NET.token && score > 0 ? { stage: 'initials', letters: safeGet('hextyper-initials') || '', stats } : null;
@@ -2510,7 +2586,7 @@ function gameOver() {
         <div><b>${score.toLocaleString()}</b><span>SCORE</span></div>
         <div><b>${hops}</b><span>HOPS</span></div>
         <div><b>${wpmOf(peakPace)}</b><span>PEAK PACE</span></div>
-        <div><b>${spireLeg}</b><span>SPIRES</span></div>
+        <div><b>${spiresReached}</b><span>SPIRES</span></div>
         <div><b>${acc}%</b><span>ACCURACY</span></div>
         <div><b>${maxStreak}</b><span>BEST STREAK</span></div>
       </div>
@@ -2571,6 +2647,12 @@ addEventListener('keydown', e => {
     }
     return;
   }
+  if (picking) {
+    e.preventDefault();
+    if (e.key === 'Backspace') { picking.buf = picking.buf.slice(0, -1); renderPicker(); }
+    else if (/^[a-zA-Z]$/.test(e.key)) pickType(e.key.toLowerCase());
+    return;
+  }
   if (e.key === 'Escape') { buffer = ''; renderLabels(); return; }
   if (e.key === ' ') {   // a little hop for fun; no gameplay effect
     e.preventDefault();
@@ -2579,7 +2661,7 @@ addEventListener('keydown', e => {
       // easter egg: hopping on a resting stone refills its rest, three times per stone
       const t = player.tile;
       if (t && t.type === 'stone' && (t.stoneHops || 0) < 3) {
-        t.stoneHops = (t.stoneHops || 0) + 1; player.rest = 8;
+        t.stoneHops = (t.stoneHops || 0) + 1; player.rest = player.restMax || 8;
         const P = player.g.position;
         burst(P.clone().setY(P.y + 0.3), 0x8fe8ff, 14, 2.5, 2);
         popup(t.stoneHops < 3 ? '◈ rested!' : '◈ the stone is tired', P.clone().setY(P.y + 1.6), 'time');
@@ -2617,12 +2699,12 @@ addEventListener('keydown', e => {
 const tmp = new THREE.Vector3();
 function update(dt) {
   clock += dt;
-  const playing = state === 'play';
+  const playing = state === 'play' && !picking;
   if (playing) {
     playTime += dt;
     if (slowmo > 0) { slowmo -= dt; if (slowmo <= 0) document.body.classList.remove('slow'); }
   }
-  const frozen = state === 'paused';
+  const frozen = state === 'paused' || !!picking;
   const ts = slowmo > 0 ? 0.45 : 1;
 
   // ---- tiles
@@ -2745,7 +2827,7 @@ function update(dt) {
   // ---- fuse ring
   if (playing && player.tile && !player.hop && !player.falling && !bossActive()) {
     const resting = player.tile.type === 'stone' && player.rest > 0;
-    const p = resting ? player.rest / 8 : clamp(player.fuse / player.fuseMax, 0, 1);
+    const p = resting ? player.rest / (player.restMax || 8) : clamp(player.fuse / player.fuseMax, 0, 1);
     ring.visible = true;
     ring.position.set(player.tile.x, topOf(player.tile) + 0.02, player.tile.z);
     ringMat.uniforms.p.value = p;
@@ -2786,6 +2868,11 @@ function update(dt) {
       s.g.scale.setScalar(easeOutBack(s.born) * (1 + Math.sin(clock * 5 + s.phase) * 0.04));
       s.g.rotation.y = Math.atan2(P.x - s.g.position.x, P.z - s.g.position.z);
       if (s.q === player.q && s.r === player.r && !player.hop && !player.falling && player.invuln <= 0 && s.anim > 0.6) {
+        if (wardCharges > 0) {   // the ward takes the hit
+          wardCharges--; removeShade(s, 0x9dfcff);
+          popup('🛡 BLOCKED', P.clone().setY(P.y + 1.6), 'time'); player.invuln = 1; hud();
+          continue;
+        }
         removeShade(s, 0xff3b6b);
         popup('CAUGHT!', P.clone().setY(P.y + 1.6), 'bad'); R.caught++;
         if (!loseHeart()) break;
