@@ -136,7 +136,7 @@
   @keyframes tipin { 0% { opacity: 0; transform: translateY(6px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   #pace { font: 700 13px 'JetBrains Mono', monospace; letter-spacing: .08em; color: var(--muted); margin-top: 3px; transition: color .3s; }
   #pace.fast { color: var(--good); } #pace.blaze { color: #ffd23f; text-shadow: 0 0 10px rgba(255,210,63,.6); }
-  #overlay.side { justify-items: end; padding-right: max(16px, 5vw); }
+  #overlay.side { justify-items: end; padding-right: max(16px, 5vw); background: transparent; }   /* menus: see the blob clearly */
   #overlay.side .panel { max-width: 500px; }
   @media (max-width: 960px), (max-aspect-ratio: 1/1) { #overlay.side { justify-items: center; padding-right: 16px; } }
   .wardrobe { display: inline-block; text-align: left; }
@@ -1291,7 +1291,9 @@ function applyOutfit() {
   player.stalk.visible = player.bulb.visible = !player.outfit.head;
 }
 const visibleSlots = () => SLOTS.filter(s => ITEMS.some(i => i.slot === s && wardrobe.unlocked.includes(i.id)));
-let fitT = 0, fitStart = 0;   // "trying things on": close-up for a few seconds after a wardrobe key
+let fitT = 0, fitStart = 0;
+const fitSlot = () => visibleSlots()[selSlot] || 'head';
+const FIT_VIEW = { head: { zoom: 4.0, y: 0.85 }, face: { zoom: 4.8, y: 0.5 }, body: { zoom: 4.0, y: 0.3 }, back: { zoom: 3.8, y: 0.45 }, pet: { zoom: 3.2, y: 0.4 } };   // "trying things on": close-up for a few seconds after a wardrobe key
 function startFitting() { if (fitT <= 0) fitStart = clock; fitT = 7; }
 function cycleItem(dir) {
   startFitting();
@@ -3003,7 +3005,8 @@ function update(dt) {
     // far enough to show the sides and back, so you can see what you're wearing.
     if (fitT > 0) fitT -= dt;
     const fitting = showcase && fitT > 0;
-    if (showcase) player.face = Math.PI / 4 + (fitting ? Math.sin((clock - fitStart) * 0.5) * 2.6 : Math.sin(clock * 0.6) * 0.45);
+    // trying on back items? show the back; anything else faces you
+    if (showcase) player.face = Math.PI / 4 + (fitting ? (fitSlot() === 'back' ? Math.PI : 0) + Math.sin((clock - fitStart) * 0.7) * 0.35 : Math.sin(clock * 0.6) * 0.45);
     if (player.danceT > 0) player.danceT -= dt;
     const menuDance = state === 'over' && showcase && !fitting;
     const dancing = menuDance || (player.danceT > 0 && !player.hop && !player.falling);
@@ -3096,13 +3099,14 @@ function update(dt) {
   // ---- camera
   const fighting = bossActive() && (playing || frozen);
   const wideMenu = showcase && innerWidth > 960 && innerWidth > innerHeight;
-  const wantZoom = showcase ? (fitT > 0 ? 3.8 : 2.7) : 1 + (playing ? curTier * 0.035 : 0) + (fighting ? 0.25 : 0);
+  const fit = showcase && fitT > 0 ? FIT_VIEW[fitSlot()] || FIT_VIEW.body : null;
+  const wantZoom = showcase ? (fit ? fit.zoom : 2.7) : 1 + (playing ? curTier * 0.035 : 0) + (fighting ? 0.25 : 0);
   const want = tmp.set(P.x, Math.max(P.y, -2) * 0.3, P.z);
   if (fighting) {   // lean toward the Warden so you're both framed
     want.x += (boss.g.position.x - P.x) * 0.22; want.z += (boss.g.position.z - P.z) * 0.22;
   }
   if (showcase) {
-    want.y = P.y + 0.45;
+    want.y = P.y + (fit ? fit.y : 0.45);
     if (wideMenu) {  // menus sit on the right; slide the blob to the left third
       const s = 0.42 * camera.right / wantZoom / Math.SQRT2;
       want.x += s; want.z -= s;
