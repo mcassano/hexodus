@@ -749,7 +749,18 @@ function syncBridges() {
 function collapseBridges(t) {
   for (const [bk, br] of bridges) if (br.a === t || br.b === t) {
     bridges.delete(bk);
-    bridgeFallers.push({ g: br.g, vy: 0, spin: rand(-0.6, 0.6) });
+    // planks drop one after another, starting from the end that gave way
+    const h = player.hop;
+    const total = h && h.bridge ? Math.max(0.25, (1 - h.t) * h.dur - 0.05) : 0.7;
+    const len = Math.hypot(br.b.x - br.a.x, br.b.z - br.a.z) || 1;
+    for (const c of br.g.children) {
+      const f = clamp(c.position.x / len, 0, 1);
+      c.userData.delay = (br.a === t ? f : 1 - f) * total;
+      c.userData.vy = 0; c.userData.spin = rand(-3, 3);
+    }
+    bridgeFallers.push({ g: br.g, t: 0, end: total + 2.5 });
+    tone(150, 0.7, 'sawtooth', 0.035, 0.45); tone(95, 0.9, 'triangle', 0.05, 0.6, 0.15);   // creak and groan
+    shakeAmt = Math.max(shakeAmt, 0.12);
   }
 }
 function bridgeChoices(t) {   // tiles you can reach over a bridge from t
@@ -3157,7 +3168,13 @@ function computeFuse() {
 function startHop(t) {
   const from = player.tile;
   zapShades(t, t.shown);   // the laser fires the moment the word is done
-  if (from && from.state === 'solid') { from.state = 'crumble'; from.crumble = 0.2; }
+  if (from && from.state === 'solid') {
+    from.state = 'crumble';
+    // On a bridge, the start holds a moment, then the bridge falls in a wave that chases you and
+    // reaches the far end just as you land: you barely make it.
+    const sp = hdist(from.q, from.r, t.q, t.r);
+    from.crumble = sp > 1 ? (0.45 + sp * 0.35) * 0.45 : 0.2;
+  }
   if (from) {
     const dir = DIRS.findIndex(([a, b]) => a === t.q - from.q && b === t.r - from.r);
     sameDir = dir === lastDir ? sameDir + 1 : 1;
@@ -3572,8 +3589,13 @@ function update(dt) {
     syncT -= dt; if (syncT <= 0) { syncT = 0.25; syncBridges(); }
     for (let i = bridgeFallers.length - 1; i >= 0; i--) {
       const bf = bridgeFallers[i];
-      bf.vy -= 18 * dt; bf.g.position.y += bf.vy * dt; bf.g.rotation.x += bf.spin * dt;
-      if (bf.g.position.y < -40) { scene.remove(bf.g); bridgeFallers.splice(i, 1); }
+      bf.t += dt;
+      for (const c of bf.g.children) {
+        const u = c.userData;
+        if (bf.t < u.delay) continue;
+        u.vy -= 18 * dt; c.position.y += u.vy * dt; c.rotation.x += u.spin * dt; c.rotation.z += u.spin * 0.5 * dt;
+      }
+      if (bf.t > bf.end) { scene.remove(bf.g); bridgeFallers.splice(i, 1); }
     }
     for (let i = fallers.length - 1; i >= 0; i--) {
       const t = fallers[i];
