@@ -1798,11 +1798,24 @@ function assignWords() {
   pickToward();
   renderLabels();
 }
+// How far into `word` does `typed` reach? Spaces in the word are optional: skipped if you don't type
+// them, accepted if you do. Returns the index reached, or -1 if it doesn't match.
+function typedReach(word, typed) {
+  let i = 0;
+  for (const c of typed) {
+    if (c === ' ') { if (word[i] === ' ') i++; else return -1; continue; }
+    while (word[i] === ' ') i++;
+    if (word[i] !== c) return -1;
+    i++;
+  }
+  return i;
+}
+const typedDone = (word, typed) => { const i = typedReach(word, typed); return i >= 0 && word.slice(i).trim() === ''; };
 function renderLabels() {
   for (const t of choices) {
     if (!t.label) continue;
-    const w = t.shown, hit = buffer && w.startsWith(buffer);
-    const done = hit ? buffer : '';
+    const w = t.shown, reach = buffer ? typedReach(w, buffer) : -1, hit = reach >= 0;
+    const done = hit ? w.slice(0, reach) : '';
     const rest = w.slice(done.length);
     t.label.innerHTML = `<span class="d">${done}</span><span class="n">${rest[0] || ''}</span>${rest.slice(1)}`;
     t.label.classList.toggle('hot', !!hit);
@@ -3473,7 +3486,9 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Escape') { buffer = ''; renderLabels(); return; }
-  const phraseSpace = e.key === ' ' && buffer && !bossActive() && choices.some(t => t.shown && t.shown.startsWith(buffer + ' '));
+  const phraseSpace = e.key === ' ' && buffer && !bossActive() && choices.some(t => t.shown && t.shown.includes(' ') && typedReach(t.shown, buffer + ' ') >= 0);
+  if (e.key === ' ' && bossActive()) { e.preventDefault(); return; }   // spaces between curse words are fine, never needed
+  if (e.key === ' ' && buffer && !phraseSpace) { e.preventDefault(); return; }   // a stray space mid-word: ignore it, it's not a typo
   if (e.key === ' ' && !phraseSpace) {   // a little hop for fun; no gameplay effect
     e.preventDefault();
     if (!player.hop && !player.falling && !player.jump) {
@@ -3503,12 +3518,12 @@ addEventListener('keydown', e => {
   if (bossActive()) { if (boss.intro <= 0 && !boss.finishing) bossType(ch); return; }
   const cand = buffer + ch;
   const live = choices.filter(t => t.state === 'solid' && t.shown);
-  const matches = live.filter(t => t.shown.startsWith(cand));
+  const matches = live.filter(t => typedReach(t.shown, cand) >= 0);
   if (!matches.length) { typeError(); return; }
   buffer = cand; correct++; logKey();
   if (gentle()) player.fuse = Math.min(player.fuseMax, player.fuse + gentle() * player.fuseMax * 0.35);   // every letter buys time
   sfx.key(buffer.length - 1);
-  const done = matches.find(t => t.shown === buffer);
+  const done = matches.find(t => typedDone(t.shown, buffer));
   if (done) requestHop(done);
   else renderLabels();
 });
