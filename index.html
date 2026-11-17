@@ -25,7 +25,8 @@
       transition: filter .6s; }
   body.slow #bg { filter: hue-rotate(-70deg) saturate(1.5) brightness(1.1); }
   canvas { position: fixed; inset: 0; display: block; }
-  #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(5,3,20,.65) 100%); }
+  #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(5,3,20,.65) 100%); transition: background 1.5s; }
+  body.sandstorm #vignette { background: radial-gradient(ellipse at center, rgba(214,160,90,.08) 25%, rgba(200,140,70,.55) 100%); }
   #labels, #pops { position: fixed; inset: 0; pointer-events: none; }
 
   .lbl { position: absolute; transform: translate(-50%, -10%) scale(var(--s, 1)); font: 800 19px 'JetBrains Mono', monospace; letter-spacing: .03em;
@@ -2699,6 +2700,39 @@ function updateGhosts() {
   }
 }
 
+/* ---------- WEATHER: snow in the Frostpeaks, sandstorms in the Saltflats (just for atmosphere) ---------- */
+const WX_N = 600, WX_BOX = [34, 16, 34];
+const wxGeo = new THREE.BufferGeometry(), wxPos = new Float32Array(WX_N * 3);
+for (let i = 0; i < WX_N; i++) for (let a = 0; a < 3; a++) wxPos[i * 3 + a] = rand(-0.5, 0.5) * WX_BOX[a];
+wxGeo.setAttribute('position', new THREE.BufferAttribute(wxPos, 3));
+const wxPts = new THREE.Points(wxGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 3.5, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+wxPts.frustumCulled = false; scene.add(wxPts);
+let wxKind = null, wxAmt = 0;
+const WX_FORCE = new URLSearchParams(location.search).get('weather');   // ?weather=snow|sand for playtesting
+function updateWeather(dt) {
+  const b = player.tile && state === 'play' && !mini ? Math.round(biomeT(player.tile.x, player.tile.z)) : -1;
+  const want = b < 0 ? null : WX_FORCE || (b === 5 ? 'snow' : b === 2 ? 'sand' : null);
+  if (want !== wxKind) {   // fade out, switch, fade in
+    wxAmt = Math.max(0, wxAmt - dt * 0.8);
+    if (!wxAmt) { wxKind = want; if (want) { wxPts.material.color.set(want === 'snow' ? 0xffffff : 0xc98a3a); wxPts.material.size = want === 'snow' ? 4.5 : 3.6; } }
+  } else if (wxKind) wxAmt = Math.min(1, wxAmt + dt * 0.6);
+  wxPts.material.opacity = wxAmt * (wxKind === 'snow' ? 0.9 : 0.85);
+  wxPts.visible = wxAmt > 0;
+  document.body.classList.toggle('sandstorm', wxKind === 'sand' && wxAmt > 0.3);
+  if (!wxKind || !dt) return;
+  wxPts.position.copy(camTarget);
+  for (let i = 0; i < WX_N; i++) {
+    let x = wxPos[i * 3], y = wxPos[i * 3 + 1], z = wxPos[i * 3 + 2];
+    if (wxKind === 'snow') { y -= dt * (1.2 + (i % 5) * 0.15); x += Math.sin(clock * 0.8 + i) * dt * 0.4; }
+    else { x += dt * (9 + (i % 7)); z -= dt * 4; y += Math.sin(clock * 3 + i) * dt * 0.6; }
+    if (y < -WX_BOX[1] / 2) y += WX_BOX[1];
+    if (x > WX_BOX[0] / 2) x -= WX_BOX[0];
+    if (z < -WX_BOX[2] / 2) z += WX_BOX[2];
+    wxPos[i * 3] = x; wxPos[i * 3 + 1] = y; wxPos[i * 3 + 2] = z;
+  }
+  wxGeo.attributes.position.needsUpdate = true;
+}
+
 function hud() {
   updateRival();
   $('#score').textContent = score.toLocaleString();
@@ -3707,6 +3741,7 @@ function land() {
   player.fuseMax = computeFuse(); player.fuse = player.fuseMax;
   player.restMax = 8 * (1 + (powers.stone || 0));
   player.rest = t.type === 'stone' ? player.restMax : 0;
+  if (!wasDrop && Math.round(biomeT(t.x, t.z)) === 5) { player.slide = 0.6; burst(new THREE.Vector3(t.x, topOf(t) + 0.1, t.z), 0xffffff, 12, 2, 1); }
   if (!wasDrop) { if (t.type === 'stone') { R.stones++; questEvent('stone'); } if (wasBridge) { R.bridges++; questEvent('bridge'); } }
   trackRegion(t, false);
   if (t.type === 'stone') tip('stone', '◈ A resting stone. Catch your breath and plan your path.');
@@ -4221,6 +4256,12 @@ function update(dt) {
     } else if (player.rig.position.y || player.rig.rotation.z || player.rig.rotation.y) {
       player.rig.position.y = 0; player.rig.rotation.z = 0; player.rig.rotation.y = 0;
     }
+    if (player.slide > 0) {   // a little slip on snowy ground
+      player.slide = Math.max(0, player.slide - dt);
+      const k = player.slide / 0.6;
+      player.rig.position.z = Math.sin(k * Math.PI) * 0.18; player.rig.rotation.z = Math.sin(k * Math.PI * 3) * 0.22 * k;
+      if (!player.slide) { player.rig.position.z = 0; player.rig.rotation.z = 0; }
+    }
     for (const slot of SLOTS) if (slot !== 'pet') player.outfit?.[slot]?.userData.tick?.(dt);
     let dA = player.face - player.g.rotation.y;
     dA = Math.atan2(Math.sin(dA), Math.cos(dA));
@@ -4346,6 +4387,7 @@ function update(dt) {
   updateCompanions(frozen ? 0 : dt);
   updatePet(frozen ? 0 : dt);
   updateGhosts();
+  updateWeather(frozen ? 0 : dt);
   positionLabels();
   if (playing && ((clock * 4) | 0) !== ((clock - dt) * 4 | 0)) hud();
 }
