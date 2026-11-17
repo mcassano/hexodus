@@ -959,6 +959,7 @@ const ITEMS = [
   { slot: 'pet', id: 'balloon', name: 'Balloon', why: 'Reached a 30 streak', test: r => r.maxStreak >= 30 },
   { slot: 'pet', id: 'parrot', name: 'Parrot', why: 'Zapped 10 shades in total', life: true, test: (r, L) => L.shades >= 10 },
   { slot: 'pet', id: 'dragon', name: 'Baby Dragon', why: 'Broke 2 Wardens in total', life: true, test: (r, L) => L.wardens >= 2 },
+  { slot: 'back', id: 'trident', name: 'Trident', why: 'Defeated the Leviathan', test: r => r.leviathan >= 1 },
   { slot: 'back', id: 'jetpack', name: 'Jetpack', why: 'Reached a 120 WPM pace', test: r => r.peakWpm >= 120 },
 ];
 const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
@@ -1399,6 +1400,14 @@ function buildItem(id) {
       add(new THREE.ConeGeometry(0.04, 0.06, 6), M(0xd62839), 0, -0.28, 0).rotation.x = Math.PI;
       add(cyl(0.004, 0.004, 0.9, 3), M(0xffffff), 0, -0.75, 0);
       g.userData.fly = true; g.userData.balloon = true;
+      break;
+    }
+    case 'trident': {
+      const gold = M(0xffc83d, { metalness: .7, roughness: .25 });
+      const tr = new THREE.Group(); tr.position.set(0.05, 0.45, -0.36); tr.rotation.z = -0.5; g.add(tr);
+      add(cyl(0.025, 0.025, 1.3, 6), gold, 0, 0, 0, tr);
+      add(new THREE.BoxGeometry(0.34, 0.04, 0.04), gold, 0, 0.55, 0, tr);
+      for (const x of [-0.15, 0, 0.15]) add(new THREE.ConeGeometry(0.04, 0.28, 5), gold, x, 0.72, 0, tr);
       break;
     }
     case 'jetpack': {
@@ -2372,6 +2381,35 @@ function makeWarden() {
   return { g, rock, fists, shards };
 }
 
+/* ---------- THE LEVIATHAN: every third boss. A serpent from the void, three phases. ---------- */
+const LEV_CURSES = [
+  'from the deep i rise to swallow the sky', 'every island sinks back into my sea', 'your words are only ripples on the dark',
+  'the stars belong to the drowned now', 'no spire will ever reach the light', 'i was here before the first star fell',
+].map(s => s.split(' '));
+const LEV_FORCE = new URLSearchParams(location.search).has('leviathan');   // ?boss&leviathan for playtesting
+function makeLeviathan() {
+  const g = new THREE.Group();
+  const skin = new THREE.MeshStandardMaterial({ color: 0x1f6f8a, flatShading: true, roughness: .5, emissive: 0xffffff, emissiveIntensity: 0 });
+  const belly = new THREE.MeshStandardMaterial({ color: 0x8fe8d0, flatShading: true });
+  const glow = new THREE.MeshStandardMaterial({ color: 0x9dfcff, emissive: 0x3fe8ff, emissiveIntensity: 1.6 });
+  const segs = [];
+  for (let i = 0; i < 11; i++) {
+    const r = 0.95 - i * 0.045;
+    const sg = new THREE.Group(); g.add(sg);
+    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), skin); m.castShadow = true; sg.add(m);
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.7, 4), glow); fin.position.set(0, r * 0.9, -0.1); sg.add(fin);
+    segs.push(sg);
+  }
+  const head = new THREE.Group(); g.add(head);
+  const skull = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 0), skin); skull.scale.set(1, 0.8, 1.3); skull.castShadow = true; head.add(skull);
+  const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.2, 6), belly); jaw.rotation.x = Math.PI / 2; jaw.position.set(0, -0.35, 0.75); head.add(jaw);
+  for (const sd of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), glow); e.position.set(0.42 * sd, 0.25, 0.75); head.add(e);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.9, 6), belly); horn.position.set(0.35 * sd, 0.75, -0.2); horn.rotation.set(-0.6, 0, -0.35 * sd); head.add(horn);
+  }
+  return { g, rock: skin, fists: [], shards: [], segs, head };
+}
+
 function startBoss() {
   clearBeacon(); beaconCooldown = 3;
   for (const s of [...shades]) removeShade(s);
@@ -2379,14 +2417,22 @@ function startBoss() {
   const pool = CURSES.filter(c => c.length <= maxWords && c.length >= minWords);
   let words = pool.length ? pool[Math.random() * pool.length | 0] : CURSES[Math.random() * CURSES.length | 0];
   if (homeRow) { const l = hrWords(); words = Array.from({ length: 4 }, () => l[Math.random() * l.length | 0]); }
-  const w = makeWarden();
+  const lev = LEV_FORCE || wardenLevel % 3 === 2;   // every third boss is the Leviathan
+  let phases = null;
+  if (lev) {
+    const pick = [...LEV_CURSES].sort(() => Math.random() - 0.5).slice(0, 3);
+    phases = homeRow ? [0, 1, 2].map(() => Array.from({ length: 5 }, () => { const l = hrWords(); return l[Math.random() * l.length | 0]; })) : pick;
+    words = phases[0];
+  }
+  const w = lev ? makeLeviathan() : makeWarden();
   const P = player.g.position;
   const pos = new THREE.Vector3(P.x - 4.6, Math.max(P.y, 0) + 2.4, P.z - 4.6);
   w.g.position.copy(pos); w.g.position.y -= 14;
   scene.add(w.g);
   boss = { ...w, words, idx: 0, typed: '', pos, intro: 2.8, rise: 0, slamAnim: 0, flash: 0, recoil: 0, attack: 1, attackMax: 1,
-    bolts: [], finishing: false, dying: 0, damaged: false, errors0: errors, level: wardenLevel };
-  banner('THE WARDEN' + (wardenLevel ? ' ' + 'I'.repeat(wardenLevel + 1) : ''), 'type its curse to break it');
+    bolts: [], finishing: false, dying: 0, damaged: false, errors0: errors, level: wardenLevel, kind: lev ? 'leviathan' : 'warden', phases, phase: 0, dive: 0 };
+  if (lev) banner('THE LEVIATHAN', 'it rises from the void · three curses to break');
+  else banner('THE WARDEN' + (wardenLevel ? ' ' + 'I'.repeat(wardenLevel + 1) : ''), 'type its curse to break it');
   sfx.roar(); shakeAmt = 0.6;
   // the fight happens where you stand: no hopping, the ground holds still
   buffer = ''; player.pending = null; clearChoices();
@@ -2412,7 +2458,8 @@ function renderSentence() {
     const t = b.typed;
     return `<span class="cur"><span class="d">${t}</span><span class="n">${w[t.length] || ''}</span>${w.slice(t.length + 1)}</span>`;
   }).join('');
-  el.innerHTML = `<div class="who">THE WARDEN${b.level ? ' ' + 'I'.repeat(b.level + 1) : ''}</div><div class="ws">${ws}</div>` +
+  const who = b.kind === 'leviathan' ? `THE LEVIATHAN · PHASE ${b.phase + 1} OF 3` : `THE WARDEN${b.level ? ' ' + 'I'.repeat(b.level + 1) : ''}`;
+  el.innerHTML = `<div class="who">${who}</div><div class="ws">${ws}</div>` +
     `<div class="hp"><i style="width:${100 * (1 - b.idx / b.words.length)}%"></i></div><div class="atk"><i id="atkbar"></i></div>`;
 }
 
@@ -2435,10 +2482,17 @@ function bossWord() {
   popup('⚔ +' + pts + (sb >= 1.4 ? ' ⚡' : ''), P.clone().setY(P.y + 1.8), 'combo');
   const bolt = new THREE.Mesh(boltGeo, boltMat);
   bolt.position.set(P.x, P.y + 0.6, P.z); scene.add(bolt);
-  const final = b.idx >= b.words.length;
+  const sentenceDone = b.idx >= b.words.length;
+  const final = sentenceDone && (b.kind !== 'leviathan' || b.phase >= 2);
   b.bolts.push({ m: bolt, from: bolt.position.clone(), t: 0, final });
   sfx.bolt(); player.squash = 1;
-  if (final) b.finishing = true; else resetAttack();   // each word staggers it and buys a fresh window
+  if (final) b.finishing = true;
+  else if (sentenceDone) {   // the Leviathan dives into the void and resurfaces with its next curse
+    b.phase++; b.words = b.phases[b.phase]; b.idx = 0; b.dive = 2.2;
+    banner(`PHASE ${b.phase + 1} OF 3`, 'it dives… and rises again');
+    tone(60, 1.5, 'sawtooth', 0.06, 0.5); shakeAmt = Math.max(shakeAmt, 0.5);
+  }
+  else resetAttack();   // each word staggers it and buys a fresh window
   renderSentence(); hud();
 }
 
@@ -2464,8 +2518,10 @@ function bigPop(text, col, size = 64) {
 function bossDefeat() {
   const b = boss;
   const flawless = !b.damaged && errors === b.errors0;
-  let pts = Math.round(1200 * (b.level + 1) * multiplier() * paceBonus());
+  const lev = b.kind === 'leviathan';
+  let pts = Math.round(1200 * (b.level + 1) * (lev ? 2.5 : 1) * multiplier() * paceBonus());
   if (flawless) pts *= 2;
+  if (lev) { R.leviathan = 1; if (hearts < 5) hearts++; }
   runKills++; if (flawless) runFlawless++; questEvent('warden');
   score += pts;
   streak += 5; maxStreak = Math.max(maxStreak, streak);
@@ -2475,7 +2531,7 @@ function bossDefeat() {
   player.danceT = 2.5;
   wardenLevel++; bossNext = hops + BOSS_EVERY;
   beaconCooldown = 3;
-  banner('WARDEN BROKEN', '+' + pts.toLocaleString() + (flawless ? '  ·  FLAWLESS ×2' : '') + '  ·  ♥ +1');
+  banner(lev ? 'LEVIATHAN DEFEATED' : 'WARDEN BROKEN', '+' + pts.toLocaleString() + (flawless ? '  ·  FLAWLESS ×2' : '') + (lev ? '  ·  ♥ +2' : '  ·  ♥ +1'));
   if (flawless) bigPop('FLAWLESS', '#ffd23f', 72);
   burst(b.g.position.clone(), 0xffd23f, 60, 8, 5);
   burst(b.g.position.clone(), 0xff3b6b, 40, 6, 4);
@@ -2491,7 +2547,7 @@ function updateBoss(dt, ts) {
   for (let i = b.bolts.length - 1; i >= 0; i--) {
     const bo = b.bolts[i];
     bo.t += dt / 0.4;
-    const to = b.g.position, k = Math.min(1, bo.t);
+    const to = b.kind === 'leviathan' ? b.head.getWorldPosition(new THREE.Vector3()) : b.g.position, k = Math.min(1, bo.t);
     bo.m.position.lerpVectors(bo.from, to, k); bo.m.position.y += Math.sin(Math.PI * k) * 2;
     if (Math.random() < 0.8) burst(bo.m.position.clone(), 0xffe066, 1, 0.5, 0.5);
     if (bo.t >= 1) {
@@ -2511,6 +2567,7 @@ function updateBoss(dt, ts) {
     if (b.dying > 3) { scene.remove(b.g); boss = null; }
     return;
   }
+  if (b.kind === 'leviathan') { updateLeviathan(b, dt, P); return finishBossTick(b, dt, ts); }
   // hover up-screen of the player
   b.pos.lerp(tmp.set(P.x - 4.6, Math.max(P.y, 0) + 2.4, P.z - 4.6), 1 - Math.exp(-dt * 1.8));
   b.rise = Math.min(1, b.rise + dt * 0.55);
@@ -2536,9 +2593,33 @@ function updateBoss(dt, ts) {
     m.rotation.x += dt * 2; m.rotation.y += dt * 3;
   }
   wardenGlowMat.emissiveIntensity = 1.4 + Math.sin(clock * (winding ? 25 : 3)) * 0.5;
-
+  finishBossTick(b, dt, ts);
+}
+function updateLeviathan(b, dt, P) {
+  b.pos.lerp(tmp.set(P.x - 5.6, Math.max(P.y, 0) + 0.9, P.z - 5.6), 1 - Math.exp(-dt * 1.5));   // rears up behind the island, like the Warden
+  b.rise = Math.min(1, b.rise + dt * 0.45);
+  if (b.dive > 0) b.dive = Math.max(0, b.dive - dt);
+  const diveY = b.dive > 0 ? -Math.sin(Math.PI * (1 - b.dive / 2.2)) * 11 : 0;
+  b.recoil *= Math.exp(-dt * 5); b.flash *= Math.exp(-dt * 6); b.slamAnim *= Math.exp(-dt * 3);
+  b.g.position.copy(b.pos); b.g.position.y += -14 * (1 - easeOutBack(b.rise)) + diveY;
+  b.g.rotation.y = Math.atan2(P.x - b.g.position.x, P.z - b.g.position.z);
+  b.rock.emissiveIntensity = b.flash * 0.9;
+  const winding = b.intro <= 0 && !b.finishing && b.attack < 1.2;
+  const n = b.segs.length;
+  b.segs.forEach((sg, i) => {   // an S-curve rising out of the void, swaying
+    const a = i / (n - 1);
+    sg.position.set(Math.sin(clock * 1.3 + i * 0.55) * 0.6 * (1 - a), -5.5 + a * 6.5, -2.6 * (1 - a) + Math.sin(a * Math.PI) * 1.2);
+  });
+  const top = b.segs[n - 1].position;
+  const lunge = b.slamAnim * 2.2 - b.recoil * 1.2 + (winding ? -0.5 : 0);
+  b.head.position.set(top.x, top.y + 1.1 + (winding ? 0.6 : 0) + Math.sin(clock * 2) * 0.15, top.z + 0.9 + lunge);
+  b.head.rotation.x = winding ? -0.35 : b.slamAnim * 0.5;
+}
+function finishBossTick(b, dt, ts) {
   if (state !== 'play') return;
+  if (b.dive > 0) return;   // nothing to type while it's under
   if (b.intro > 0) { b.intro -= dt; if (b.intro <= 0) { wordT0 = playTime; resetAttack(); } return; }
+  if (b.diveDone !== b.phase && !b.dive) { b.diveDone = b.phase; if (b.phase) { wordT0 = playTime; resetAttack(); renderSentence(); } }
   if (b.finishing || player.falling) return;
   b.attack -= dt * ts;
   const bar = $('#atkbar');
@@ -3014,7 +3095,7 @@ function updateSpire(dt) {
   }
   // progress line and pointer
   const jr = $('#journey'), ptr = $('#spirePtr');
-  if (state !== 'play' || !spireTower) { jr.classList.add('hidden'); ptr.classList.add('hidden'); return; }
+  if (state !== 'play' || !spireTower || bossActive()) { jr.classList.add('hidden'); ptr.classList.add('hidden'); return; }   // out of the way during a boss
   const [sq, sr] = currentSpire(), [pq, pr] = spires[spireLeg];
   const legLen = Math.max(1, hdist(pq, pr, sq, sr)), left = hdist(player.q, player.r, sq, sr);
   const f = clamp(1 - left / legLen, 0, 1);
@@ -3990,7 +4071,7 @@ addEventListener('keydown', e => {
   if ((ch < 'a' || ch > 'z') && !phraseSpace) return;
   e.preventDefault();
   if (player.falling || player.pending || (player.hop && player.hop.drop)) return;
-  if (bossActive()) { if (boss.intro <= 0 && !boss.finishing) bossType(ch); return; }
+  if (bossActive()) { if (boss.intro <= 0 && !boss.finishing && !(boss.dive > 0)) bossType(ch); return; }
   const cand = buffer + ch;
   const live = choices.filter(t => t.state === 'solid' && t.shown);
   const matches = live.filter(t => typedReach(t.shown, cand) >= 0);
