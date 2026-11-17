@@ -67,6 +67,18 @@
   #sentence .hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff3b6b, #ff9a3b); transition: width .4s; }
   #sentence .who { font: 700 11px 'Fredoka'; letter-spacing: .3em; color: #ff8fa8; margin-bottom: 2px; }
 
+  #journey { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(440px, 46vw); text-align: center;
+    background: rgba(16, 10, 38, .72); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 6px 30px 7px 14px; }
+  #journey #jtext { color: #e8e2ff; }
+  #journey.hidden, #spirePtr.hidden { display: none; }
+  .jbar { position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); margin: 6px 18px 6px 0; }
+  .jbar i { display: block; height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, #7dffb0, #c9a7ff); transition: width .4s; }
+  .jbar b { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #ffd54a; box-shadow: 0 0 8px #ffd54a; transition: left .4s; }
+  .jbar span { position: absolute; right: -20px; top: -9px; font-size: 16px; }
+  #jtext { font-size: 11px; margin: 0; }
+  #spirePtr { position: absolute; width: 0; height: 0; color: #c9a7ff; text-shadow: 0 0 10px rgba(180,140,255,.8); }
+  #spirePtr span { position: absolute; transform-origin: center; margin: -14px 0 0 -10px; font-size: 22px; display: block; }
+  #spirePtr em { position: absolute; margin: -12px 0 0 -12px; font-style: normal; font-size: 18px; transform: translate(-22px, -22px); }
   #btag { position: absolute; transform: translate(-50%, -100%); font: 700 18px 'Fredoka'; color: #ffd23f; text-shadow: 0 2px 0 rgba(0,0,0,.5), 0 0 12px rgba(255,200,0,.6); white-space: nowrap; }
   #btag.low { color: var(--bad); animation: blink .4s steps(1) infinite; }
   #compass { position: absolute; width: 0; height: 0; font-size: 26px; color: #ffd23f; text-shadow: 0 0 10px rgba(255,200,0,.8), 0 2px 0 rgba(0,0,0,.4); }
@@ -210,7 +222,7 @@
 <canvas id="c"></canvas>
 <div id="vignette"></div>
 <div id="hype"></div>
-<div id="labels"><div id="sentence" class="hidden"></div><div id="btag" class="hidden"></div><div id="compass" class="hidden"><span>➤</span></div></div>
+<div id="labels"><div id="spirePtr" class="hidden"><span>➤</span><em>🗼</em></div><div id="sentence" class="hidden"></div><div id="btag" class="hidden"></div><div id="compass" class="hidden"><span>➤</span></div></div>
 <div id="pops"></div>
 <div id="hud" class="hidden">
   <div class="tl"><div class="score" id="score">0</div><div class="sub">BEST <span id="best">0</span></div></div>
@@ -222,6 +234,7 @@
     <div id="pace"></div>
   </div>
   <div class="tr"><div class="sub" id="zone">ZONE 1</div></div>
+  <div id="journey" class="hidden"><div class="jbar"><i id="jfill"></i><b id="jblob"></b><span>🗼</span></div><div class="sub" id="jtext"></div></div>
   <div class="bl sub" id="stats"></div>
   <div class="br sub"><kbd>⌫</kbd> fix &nbsp; <kbd>esc</kbd> clear</div>
 </div>
@@ -559,9 +572,34 @@ function chasmKind(x, z) {
   return Math.abs(chasmField(x, z)) < 0.36 ? 1 : 0;
 }
 const holeChance = (q, r) => Math.min(0.16, 0.07 + hdist(q, r, 0, 0) * 0.002);   // sparser farther out
+/* ---------- The journey: a chain of Spires across today's island (seeded, same for everyone) ---------- */
+const SPIRE_HEXES = +new URLSearchParams(location.search).get('spire') || 38;   // ?spire=N for playtesting
+let regionName = '';
+let spires = [[0, 0]], spireLeg = 0;   // spires[spireLeg + 1] is the one you're heading for
+function hexRound(q, r) {
+  const x = q, z = r, y = -x - z;
+  let rx = Math.round(x), ry = Math.round(y), rz = Math.round(z);
+  const dx = Math.abs(rx - x), dy = Math.abs(ry - y), dz = Math.abs(rz - z);
+  if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry;
+  return [rx, rz];
+}
+const worldToHex = (x, z) => { const q = x / (1.5 * GAP); return hexRound(q, z / (SQ3 * GAP) - q / 2); };
+function planSpires() {
+  const rnd = mulberry32(worldSeed ^ 0x5A17E);
+  spires = [[0, 0]];
+  let ang = rnd() * Math.PI * 2;
+  for (let i = 0; i < 16; i++) {
+    if (i) ang += (rnd() - 0.5) * 1.6;            // keep roughly heading onward
+    const p = hx(...spires[i]), d = SPIRE_HEXES * SQ3 * GAP;
+    spires.push(worldToHex(p.x + Math.cos(ang) * d, p.z + Math.sin(ang) * d));
+  }
+}
+const nearSpire = (q, r) => spires.some(([sq, sr]) => hdist(q, r, sq, sr) <= 2);
+const currentSpire = () => spires[spireLeg + 1];
+
 // Is there ground here on today's island? (mirrors ensureWorld, without building anything)
 function landAt(q, r) {
-  if (hdist(q, r, 0, 0) <= 2) return true;
+  if (hdist(q, r, 0, 0) <= 2 || nearSpire(q, r)) return true;
   const { x, z } = hx(q, r);
   if (chasmKind(x, z)) return false;
   return mulberry32(tileSeed(q, r))() >= holeChance(q, r);
@@ -664,7 +702,8 @@ function ensureWorld(cq, cr, safe = false) {
       generated.add(k);
       trng = mulberry32(tileSeed(q, r));
       const d = hdist(q, r, cq, cr);
-      const isSafe = safe && d <= 2;
+      const atSpire = nearSpire(q, r);
+      const isSafe = (safe && d <= 2) || atSpire;   // the start and every Spire stand on solid ground
       let type = 'plain';
       if (!isSafe) {
         const { x, z } = hx(q, r);
@@ -678,7 +717,8 @@ function ensureWorld(cq, cr, safe = false) {
         else if (roll < 0.115) type = 'time';
         else if (roll < 0.123) type = 'heart';
       }
-      createTile(q, r, type, { flat: isSafe && d === 0, bare: isSafe && d === 0 });
+      const spireHex = atSpire && spires.some(([sq, sr]) => sq === q && sr === r);
+      createTile(q, r, type, { flat: (isSafe && d === 0) || spireHex, bare: (isSafe && d === 0) || spireHex });
     }
   }
   trng = Math.random;
@@ -752,6 +792,7 @@ const ITEMS = [
   { slot: 'head', id: 'cowboy', name: 'Cowboy Hat', why: 'Crossed 3 bridges in one run', test: r => r.bridges >= 3 },
   { slot: 'head', id: 'headphones', name: 'Headphones', why: 'Played 10 runs', life: true, test: (r, L) => L.runs >= 10 },
   { slot: 'head', id: 'mushroom', name: 'Mushroom Cap', why: 'Played on 3 different days', life: true, test: (r, L) => L.days.length >= 3 },
+  { slot: 'head', id: 'explorer', name: 'Explorer Hat', why: 'Reached a Spire', test: r => r.spires >= 1 },
   { slot: 'head', id: 'tophat', name: 'Top Hat', why: 'Hopped 100 times in one run', test: r => r.hops >= 100 },
   { slot: 'head', id: 'pirate', name: 'Pirate Hat', why: 'Banished 4 shades in one run', test: r => r.shades >= 4 },
   { slot: 'head', id: 'propeller', name: 'Propeller Cap', why: 'Broke a Warden', test: r => r.kills >= 1 },
@@ -793,7 +834,7 @@ const ITEMS = [
 const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 const rankOf = id => ITEMS.findIndex(i => i.id === id);
 const HEAD_ICON = { cap: '🧢', beanie: '🧶', bucket: '👒', party: '🎉', bunny: '🐰', flowers: '🌸', chef: '👨‍🍳', cowboy: '🤠', headphones: '🎧',
-  mushroom: '🍄', tophat: '🎩', pirate: '🏴‍☠️', propeller: '🚁', gradcap: '🎓', antlers: '🦌', viking: '🪓', crown: '👑', halo: '😇', wizard: '🧙', flame: '🔥' };
+  mushroom: '🍄', explorer: '🧭', tophat: '🎩', pirate: '🏴‍☠️', propeller: '🚁', gradcap: '🎓', antlers: '🦌', viking: '🪓', crown: '👑', halo: '😇', wizard: '🧙', flame: '🔥' };
 
 // lifetime stats (for lifetime goals)
 let life = { runs: 0, hops: 0, letters: 0, wardens: 0, stones: 0, shades: 0, spaceHops: 0, days: [] };
@@ -916,6 +957,13 @@ function buildItem(id) {
       head(); dome(0.38, M(0xe0314f), -0.06).scale.y = 0.7;
       [[0, 0.2, 0], [0.18, 0.12, 0.16], [-0.2, 0.1, 0.12], [0.05, 0.12, -0.24], [-0.15, 0.13, -0.15], [0.25, 0.06, -0.1]]
         .forEach(([x, y, z]) => add(sph(0.05), M(0xffffff), x, y, z).scale.y = 0.5);
+      break;
+    }
+    case 'explorer': {
+      head(); const khaki = M(0xd8c690);
+      dome(0.32, khaki, -0.02).scale.y = 0.9;
+      add(cyl(0.46, 0.48, 0.03, 24), khaki, 0, -0.03, 0);
+      add(cyl(0.325, 0.325, 0.05, 24), M(0x6b4a2a), 0, 0.02, 0);
       break;
     }
     case 'tophat': {
@@ -2052,6 +2100,78 @@ async function submitRun() {
 }
 
 /* ================================================================
+   THE SPIRE — the landmark each leg of the journey heads for
+   ================================================================ */
+let spireTower = null;
+const sinkingSpires = [];
+const spireCrystal = new THREE.MeshStandardMaterial({ color: 0xe2d4ff, emissive: 0x8a5cff, emissiveIntensity: .6, flatShading: true, roughness: .25 });
+const spireGold = new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0xffb800, emissiveIntensity: 1.1, flatShading: true });
+const spireBeamMat = new THREE.MeshBasicMaterial({ color: 0xb48cff, transparent: true, opacity: .22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+function buildSpire(q, r) {
+  const { x, z } = hx(q, r);
+  const g = new THREE.Group(); g.position.set(x, 0, z);
+  const add = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
+  const rock = new THREE.CylinderGeometry(1.0, 0.45, 2.8, 6); rock.rotateY(Math.PI / 2);
+  add(rock, rockMats[1], -1.5);
+  add(new THREE.CylinderGeometry(0.7, 0.92, 0.45, 6), new THREE.MeshStandardMaterial({ color: 0xa9aec6, flatShading: true }), 0.22);
+  add(new THREE.CylinderGeometry(0.2, 0.52, 6.4, 6), spireCrystal, 3.6);
+  for (let i = 0; i < 3; i++) add(new THREE.TorusGeometry(0.5 - i * 0.09, 0.05, 6, 18), spireGold, 1.6 + i * 1.8).rotation.x = Math.PI / 2;
+  const top = add(new THREE.OctahedronGeometry(0.55, 0), spireGold, 7.4);
+  const beam = add(new THREE.CylinderGeometry(0.28, 0.28, 60, 8, 1, true), spireBeamMat, 37); beam.castShadow = false;
+  const shards = [];
+  for (let i = 0; i < 5; i++) { const sh = add(new THREE.TetrahedronGeometry(0.16, 0), spireCrystal, 6.8); sh.userData.a = i / 5 * Math.PI * 2; shards.push(sh); }
+  scene.add(g);
+  return { g, top, shards, q, r };
+}
+function updateSpire(dt) {
+  if (spireTower) {
+    const s = spireTower;
+    s.top.rotation.y += dt * 1.5; s.top.position.y = 7.4 + Math.sin(clock * 2) * 0.15;
+    for (const sh of s.shards) { sh.userData.a += dt * 0.8; sh.position.set(Math.cos(sh.userData.a) * 0.9, 6.6 + Math.sin(clock * 2 + sh.userData.a) * 0.3, Math.sin(sh.userData.a) * 0.9); sh.rotation.x += dt * 2; }
+    spireBeamMat.opacity = 0.18 + Math.sin(clock * 2.5) * 0.06;
+  }
+  for (let i = sinkingSpires.length - 1; i >= 0; i--) {
+    const o = sinkingSpires[i]; o.t += dt;
+    o.g.position.y = -o.t * o.t * 3; o.g.rotation.z = o.t * 0.08;
+    if (o.t > 4) { scene.remove(o.g); sinkingSpires.splice(i, 1); }
+  }
+  // progress line and pointer
+  const jr = $('#journey'), ptr = $('#spirePtr');
+  if (state !== 'play' || !spireTower) { jr.classList.add('hidden'); ptr.classList.add('hidden'); return; }
+  const [sq, sr] = currentSpire(), [pq, pr] = spires[spireLeg];
+  const legLen = Math.max(1, hdist(pq, pr, sq, sr)), left = hdist(player.q, player.r, sq, sr);
+  const f = clamp(1 - left / legLen, 0, 1);
+  jr.classList.remove('hidden');
+  $('#jfill').style.width = (f * 100) + '%'; $('#jblob').style.left = (f * 100) + '%';
+  $('#jtext').textContent = `LEG ${spireLeg + 1}${regionName ? ' · ' + regionName : ''} · ${left} TO THE SPIRE`;
+  const { x, z } = hx(sq, sr);
+  const [bx, by] = project(x, 4, z);
+  const m = 46, inView = bx > m && bx < innerWidth - m && by > m + 50 && by < innerHeight - m;
+  ptr.classList.toggle('hidden', inView || left <= 3);
+  if (!inView) {
+    const cx = innerWidth / 2, cy = innerHeight / 2, dx = bx - cx, dy = by - cy;
+    const k = Math.min((cx - m) / Math.abs(dx || 1e-6), (cy - m - 30) / Math.abs(dy || 1e-6));
+    ptr.style.left = (cx + dx * k) + 'px'; ptr.style.top = (cy + dy * k) + 'px';
+    ptr.firstChild.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  }
+}
+if (new URLSearchParams(location.search).has('spire')) window.__spireXY = () => { const { x, z } = hx(...currentSpire()); return project(x, 0, z); };
+function reachSpire() {
+  spireLeg++; R.spires = (R.spires || 0) + 1;
+  const pts = Math.round(2000 * spireLeg * multiplier() * paceBonus());
+  score += pts;
+  if (hearts < 5) hearts++;
+  banner('SPIRE REACHED!', `+${pts.toLocaleString()}  ·  ♥ +1  ·  leg ${spireLeg + 1} begins`);
+  const P = player.g.position;
+  for (let i = 0; i < 6; i++) setTimeout(() => burst(P.clone().add(new THREE.Vector3(rand(-2, 2), rand(2, 6), rand(-2, 2))), [0xc9a7ff, 0xffd23f, 0x7dffb0][i % 3], 30, 6, 3), i * 140);
+  slowmo = Math.max(slowmo, 2); document.body.classList.add('slow');
+  player.danceT = 3; shakeAmt = 0.5; sfx.defeat();
+  sinkingSpires.push({ g: spireTower.g, t: 0 });
+  spireTower = buildSpire(...currentSpire());
+  hud();
+}
+
+/* ================================================================
    AREA CLEARED — boxed in with nowhere left to hop? That's an
    accomplishment: a bonus, then you're whisked to fresh ground and
    set down on a resting stone to catch your breath.
@@ -2066,7 +2186,8 @@ function areaCleared() {
   [0, 4, 7, 12, 16, 19].forEach((n, i) => tone(523 * 2 ** (n / 12), 0.25, 'sine', 0.06, 1.01, i * 0.06));
   // pick a spot ~8 hexes away, preferring the way you were heading
   const dirs = [0, 1, 2, 3, 4, 5].sort(() => Math.random() - 0.5);
-  if (heading) dirs.sort((a, b) => { const da = hx(...DIRS[a]), db = hx(...DIRS[b]); return (db.x * heading.x + db.z * heading.z) - (da.x * heading.x + da.z * heading.z); });
+  { const sp = hx(...currentSpire()), me = hx(player.q, player.r), want = { x: sp.x - me.x, z: sp.z - me.z };   // toward the Spire
+    dirs.sort((a, b) => { const da = hx(...DIRS[a]), db = hx(...DIRS[b]); return (db.x * want.x + db.z * want.z) - (da.x * want.x + da.z * want.z); }); }
   let target = null;
   for (const d of dirs) {
     const cq = player.q + DIRS[d][0] * 8, cr = player.r + DIRS[d][1] * 8;
@@ -2166,6 +2287,8 @@ function land() {
   if (t.type === 'stone') tip('stone', '◈ A resting stone. Catch your breath and plan your path.');
   if (wasDrop) return;
   if (t.item) collect(t);
+  const [sq, sr] = currentSpire();
+  if (t.q === sq && t.r === sr) reachSpire();
   if (beacon && beacon.tile === t) reachBeacon(t);
   if (!boss && hops >= bossNext) startBoss();
   const s = shadeAt(t.q, t.r);
@@ -2267,6 +2390,10 @@ function resetWorld() {
   $('#sentence').classList.add('hidden');
   lastDir = -1; sameDir = 0; heading = null;
   { const r = mulberry32(worldSeed ^ 0xC0FFEE); NP = NP.map(() => r() * Math.PI * 2); }
+  planSpires(); spireLeg = 0;
+  if (spireTower) { scene.remove(spireTower.g); spireTower = null; }
+  for (const o of sinkingSpires) scene.remove(o.g); sinkingSpires.length = 0;
+  spireTower = buildSpire(...currentSpire());
   for (const t of tiles.values()) disposeTile(t);
   tiles.clear(); generated.clear();
   for (const t of fallers) disposeTile(t);
@@ -2291,7 +2418,7 @@ function startGame() {
   playTime = 0; slowmo = 0; zone = 1; buffer = ''; shadeTimer = 8; 
   curTier = 0; shownStreak = -1;
   runKills = 0; runFlawless = 0; runMaxTier = 0; showcase = false;
-  R = { gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
+  R = { spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
   // start from (a little under) your last pace, then warm up quickly
   pace = clamp((+safeGet('hextyper-pace') || 1.6) * 0.8, 1.6, PACE_MAX); peakPace = pace; paceWords = 0;
   document.body.classList.remove('slow');
@@ -2355,7 +2482,7 @@ function gameOver() {
         <div><b>${score.toLocaleString()}</b><span>SCORE</span></div>
         <div><b>${hops}</b><span>HOPS</span></div>
         <div><b>${wpmOf(peakPace)}</b><span>PEAK PACE</span></div>
-        <div><b>${wpm}</b><span>AVG WPM</span></div>
+        <div><b>${spireLeg}</b><span>SPIRES</span></div>
         <div><b>${acc}%</b><span>ACCURACY</span></div>
         <div><b>${maxStreak}</b><span>BEST STREAK</span></div>
       </div>
@@ -2682,6 +2809,7 @@ function update(dt) {
 
   updateParts(frozen ? 0 : dt);
   updateLasers(frozen ? 0 : dt);
+  updateSpire(frozen ? 0 : dt);
   positionLabels();
   if (playing && ((clock * 4) | 0) !== ((clock - dt) * 4 | 0)) hud();
 }
