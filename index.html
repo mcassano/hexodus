@@ -92,6 +92,11 @@
   #miniHud .mw .d { color: var(--good); } #miniHud .mw .n { color: var(--next); text-decoration: underline; text-underline-offset: 6px; }
   #miniHud .mh { font-size: 15px; color: #e8e2ff; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
   body.mini #labels { display: none; }
+  #miniLabels { position: fixed; inset: 0; pointer-events: none; }
+  #miniLabels .lbl { transform: translate(-50%, -100%) scale(var(--s, 1)); font-size: 24px; }
+  body.winter #bg { background: radial-gradient(ellipse 90% 70% at 50% 30%, #f4f8ff 0%, #c9dcf5 55%, #8fa9d6 100%); }
+  body.winter #vignette { opacity: .35; }
+  body.winter #miniHud .mh { color: #2a3a5a; text-shadow: none; font-weight: 600; }
   #journey { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(440px, 46vw); text-align: center;
     background: rgba(16, 10, 38, .72); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 6px 30px 7px 14px; }
   #journey #jtext { color: #e8e2ff; }
@@ -268,6 +273,7 @@
   <div class="bl sub" id="stats"></div>
   <div class="br sub"><kbd>⌫</kbd> fix &nbsp; <kbd>esc</kbd> clear</div>
 </div>
+<div id="miniLabels"></div>
 <div id="miniHud"></div>
 <div id="flash"></div>
 <div id="banner"></div>
@@ -2637,13 +2643,25 @@ function endMinigame(points, title, sub = '') {
   $('#miniHud').innerHTML = `<div class="mt">${title}</div><div class="mw">+${pts.toLocaleString()}</div><div class="mh">${sub}</div>`;
   sfx.defeat();
   setTimeout(() => {
-    scene.remove(mini.root);
+    scene.remove(mini.root); mini.cleanup?.(); $('#miniLabels').innerHTML = '';
     const t = mini.tile;
     if (t && t.giftMesh) { t.g.remove(t.giftMesh); t.giftMesh = null; t.type = 'plain'; }
     mini = null; giftTile = null; lastMiniAt = playTime;
     document.body.classList.remove('mini'); $('#hud').classList.remove('hidden'); $('#miniHud').innerHTML = '';
     if (state === 'play') { assignWords(); player.fuseMax = computeFuse(); player.fuse = player.fuseMax; player.invuln = 1.5; hud(); banner(title, '+' + pts.toLocaleString()); }
   }, 2200);
+}
+const miniV = new THREE.Vector3();
+function miniProject(x, y, z) {   // world point (relative to the mini-game) -> screen
+  miniV.set(MINI_AT.x + x, MINI_AT.y + y, MINI_AT.z + z).project(miniCam);
+  return [(miniV.x + 1) / 2 * innerWidth, (1 - miniV.y) / 2 * innerHeight, miniV.z < 1];
+}
+function miniLabel(cls = '') { const el = document.createElement('div'); el.className = 'lbl ' + cls; $('#miniLabels').appendChild(el); return el; }
+// Two words with different first letters (from two of the seven letter groups), for left/right choices.
+function wordPair(tier) {
+  const a = Math.random() * 7 | 0, b = (a + 1 + (Math.random() * 6 | 0)) % 7;
+  const pick = c => { const l = CLASS_WORDS[c][tier]; return l[Math.random() * l.length | 0]; };
+  return [pick(a), pick(b)];
 }
 function miniWordHTML(word, typed) {
   return `<span class="d">${typed}</span><span class="n">${word[typed.length] || ''}</span>${word.slice(typed.length + 1)}`;
@@ -2791,6 +2809,123 @@ MINIGAMES.bowling = root => {
   newRoll();
   miniCam.position.set(MINI_AT.x, MINI_AT.y + 2.8, MINI_AT.z - 3.0); miniCam.lookAt(MINI_AT.x, MINI_AT.y + 0.4, MINI_AT.z + 6);   // start right behind the blob
   return { update, key, back };
+};
+
+/* ---------- Ski slope: type the word over a gate to steer through it ---------- */
+MINIGAMES.ski = root => {
+  const SL = 0.22, yAt = z => -z * SL;                           // the hill drops as you go
+  const speed = 7, gap = speed * clamp(hopTime() * 1.15, 1.8, 5.5);   // forks come slower for slower typists
+  const N = 7, startZ = 8, endZ = startZ + gap * (N + 0.6);
+  scene.fog = new THREE.Fog(0xdfeaff, 18, 70); document.body.classList.add('winter');
+  const snow = new THREE.MeshStandardMaterial({ color: 0xf6f9ff, roughness: .95, flatShading: true });
+  const gGeo = new THREE.PlaneGeometry(22, endZ + 40, 22, Math.round((endZ + 40) / 2)); gGeo.rotateX(-Math.PI / 2); gGeo.translate(0, 0, (endZ + 40) / 2 - 12);
+  const gp = gGeo.attributes.position;
+  for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), z = gp.getZ(i); gp.setY(i, yAt(z) + (Math.abs(x) > 5 ? (Math.abs(x) - 5) * 0.35 : 0) + Math.sin(x * 1.3 + z * 0.7) * 0.06); }
+  gGeo.computeVertexNormals();
+  root.add(new THREE.Mesh(gGeo, snow));
+  const pineGeo = new THREE.ConeGeometry(0.6, 1.8, 7), capGeo = new THREE.ConeGeometry(0.32, 0.6, 7), trunkG = new THREE.CylinderGeometry(0.1, 0.12, 0.4, 6);
+  const pineMat = new THREE.MeshStandardMaterial({ color: 0x1f6f4f, flatShading: true }), barkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2a });
+  function pine(x, z, s = 1) {
+    const g = new THREE.Group(); g.position.set(x, yAt(z), z); g.scale.setScalar(s);
+    const tr = new THREE.Mesh(trunkG, barkMat); tr.position.y = 0.2; g.add(tr);
+    const c = new THREE.Mesh(pineGeo, pineMat); c.position.y = 1.2; g.add(c);
+    const cap = new THREE.Mesh(capGeo, snow); cap.position.y = 1.95; g.add(cap);
+    root.add(g); return g;
+  }
+  for (let z = -6; z < endZ + 25; z += 2.2) for (const sd of [-1, 1]) pine(sd * rand(5.5, 9), z + rand(-1, 1), rand(0.9, 1.5));
+  const flakeMat = new THREE.MeshStandardMaterial({ color: 0xd8f3ff, emissive: 0x7fd3ff, emissiveIntensity: .9, flatShading: true });
+  const flakeGeo = new THREE.OctahedronGeometry(0.34, 0);
+  const flagMats = [new THREE.MeshStandardMaterial({ color: 0xe0314f, side: THREE.DoubleSide }), new THREE.MeshStandardMaterial({ color: 0x2b6fff, side: THREE.DoubleSide })];
+  const forks = [];
+  for (let i = 0; i < N; i++) {
+    const z = startZ + gap * (i + 1), bad = Math.random() < 0.5 ? -1 : 1, flakes = [];
+    pine(bad * 2.3, z, 1.25);                                  // a tree on one side...
+    for (let k = 0; k < 3; k++) { const f = new THREE.Mesh(flakeGeo, flakeMat); f.position.set(-bad * 2.3, yAt(z - 1.5 + k * 1.5) + 0.9, z - 1.5 + k * 1.5); root.add(f); flakes.push(f); }   // ...snowflakes on the other
+    const man = new THREE.Group(); man.position.set(0, yAt(z), z);   // and a snowman in the middle: pick a side!
+    [[0.42, 0.4], [0.3, 1.0], [0.2, 1.45]].forEach(([r, y]) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), snow); b.position.y = y; man.add(b); });
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25, 6), new THREE.MeshStandardMaterial({ color: 0xff8a1a })); nose.rotation.x = -Math.PI / 2; nose.position.set(0, 1.45, -0.27); man.add(nose);
+    root.add(man);
+    for (const sd of [-1, 1]) for (const dx of [-0.9, 0.9]) {   // gate flags
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.4, 5), barkMat); pole.position.set(sd * 2.3 + dx, yAt(z) + 0.7, z); root.add(pole);
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.28), flagMats[sd < 0 ? 0 : 1]); fl.position.set(sd * 2.3 + dx + 0.2, yAt(z) + 1.25, z); root.add(fl);
+    }
+    forks.push({ z, bad, flakes, man, words: null, els: null, passed: false });
+  }
+  const finish = new THREE.Mesh(new THREE.BoxGeometry(8, 0.5, 0.2), new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x996600 }));
+  finish.position.set(0, yAt(endZ) + 2.2, endZ); root.add(finish);
+  for (const sd of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.4, 6), barkMat); p.position.set(sd * 4, yAt(endZ) + 1.2, endZ); root.add(p); }
+
+  const blob = miniBlob(); root.add(blob);
+  for (const sd of [-1, 1]) { const ski = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 1.1), flagMats[1]); ski.position.set(0.13 * sd, 0.02, 0.1); blob.add(ski); }
+  const hudEl = $('#miniHud');
+  let z = 0, x = 0, targetX = 0, cur = 0, typed = '', flakesGot = 0, crashes = 0, tumble = 0, done = false, wait = 0.8;
+  function showFork() {
+    const f = forks[cur]; if (!f) return;
+    f.words = wordPair(clamp(tierFor(false), 0, 1));
+    f.els = f.words.map(() => miniLabel()); typed = ''; render();
+  }
+  function render() {
+    hudEl.innerHTML = `<div class="mt">⛷ SKI · ${Math.min(cur + 1, N)} of ${N}</div><div class="mh">type the word over a gate to steer · ❄ ${flakesGot}</div>`;
+    const f = forks[cur]; if (!f || !f.els) return;
+    f.els.forEach((el, i) => {
+      const w = f.words[i], hit = typed && w.startsWith(typed);
+      el.innerHTML = miniWordHTML(w, hit ? typed : '');
+      el.classList.toggle('dim', !!typed && !hit); el.classList.toggle('hot', !!hit);
+    });
+  }
+  function update(dt) {
+    if (wait > 0) { wait -= dt; if (wait <= 0) showFork(); }
+    const sp = done ? speed * 0.4 : tumble > 0 ? speed * 0.35 : speed;
+    z += sp * dt;
+    x += (targetX - x) * Math.min(1, dt * 4.5);
+    tumble = Math.max(0, tumble - dt);
+    blob.position.set(x, yAt(z), z);
+    const rig = blob.userData.rig;
+    rig.rotation.z = tumble > 0 ? tumble * 9 : (x - targetX) * 0.25;
+    rig.rotation.x = tumble > 0 ? 0 : 0.25;   // a little forward lean
+    if (Math.random() < dt * 25) burst(new THREE.Vector3(MINI_AT.x + x, MINI_AT.y + yAt(z) + 0.05, MINI_AT.z + z - 0.3), 0xffffff, 1, 1, 0.8);
+    for (const f of forks) for (const fl of f.flakes) fl.rotation.y += dt * 3;
+    const f = forks[cur];
+    if (f && !f.passed && z >= f.z - 0.2) {   // reached the fork
+      f.passed = true;
+      const side = targetX < -1 ? -1 : targetX > 1 ? 1 : 0;
+      if (side === 0 || side === f.bad) {
+        crashes++; tumble = 0.9; shakeAmt = 0.3; tone(110, 0.4, 'sawtooth', 0.06, 0.4);
+        hudEl.innerHTML = `<div class="mt">💥 ${side ? 'TREE!' : 'SNOWMAN!'}</div>`;
+        if (!side) burst(f.man.position.clone().add(MINI_AT).setY(MINI_AT.y + f.man.position.y + 1), 0xffffff, 30, 4, 3), f.man.visible = false;
+      } else {
+        flakesGot += 3; f.flakes.forEach(fl => fl.visible = false);
+        [0, 4, 7].forEach((n, i) => tone(988 * 2 ** (n / 12), 0.12, 'triangle', 0.05, 0, i * 0.05));
+      }
+      f.els?.forEach(el => el.remove()); f.els = null;
+      cur++; if (cur < N) setTimeout(() => { if (mini && !mini.done) showFork(); }, 250);
+    }
+    if (f && f.els) f.els.forEach((el, i) => {
+      const sd = i === 0 ? -1 : 1, [sx, sy, vis] = miniProject(sd * 2.3, yAt(f.z) + 1.9, f.z);
+      el.style.left = sx + 'px'; el.style.top = sy + 'px'; el.style.display = vis ? '' : 'none';
+    });
+    if (!done && z >= endZ) {
+      done = true;
+      const clean = crashes === 0;
+      endMinigame(flakesGot * 160 + (clean ? 1200 : 0), clean ? '⛷ CLEAN RUN!' : `⛷ ${flakesGot} SNOWFLAKES`, clean ? 'not a single tumble' : `${crashes} tumble${crashes === 1 ? '' : 's'}`);
+    }
+    miniCam.position.lerp(tmp.set(MINI_AT.x + x * 0.6, MINI_AT.y + yAt(z) + 3.4, MINI_AT.z + z - 5.5), 1 - Math.exp(-dt * 5));
+    miniCam.lookAt(MINI_AT.x + x * 0.4, MINI_AT.y + yAt(z + 6) + 0.6, MINI_AT.z + z + 6);
+  }
+  function key(ch) {
+    const f = forks[cur]; if (!f || !f.els || done) return;
+    const cand = typed + ch, hit = f.words.findIndex(w => w.startsWith(cand));
+    if (hit < 0) { sfx.err(); return; }
+    typed = cand; correct++; sfx.key(typed.length - 1);
+    const doneIdx = f.words.findIndex(w => w === typed);
+    if (doneIdx >= 0) { targetX = doneIdx === 0 ? -2.3 : 2.3; typed = ''; tone(520, 0.12, 'sine', 0.05, 1.5); f.els.forEach((el, i) => el.classList.toggle('queued', i === doneIdx)); }
+    render();
+  }
+  function back() { typed = typed.slice(0, -1); render(); }
+  function cleanup() { scene.fog = null; document.body.classList.remove('winter'); }
+  miniCam.position.set(MINI_AT.x, MINI_AT.y + 3.4, MINI_AT.z - 5.5); miniCam.lookAt(MINI_AT.x, MINI_AT.y + yAt(6), MINI_AT.z + 6);
+  render();
+  return { update, key, back, cleanup };
 };
 
 /* ================================================================
@@ -3049,7 +3184,7 @@ function startGame() {
   curTier = 0; shownStreak = -1;
   runKills = 0; runFlawless = 0; runMaxTier = 0; showcase = false;
   clearCompanions(); loreLive.clear();
-  if (mini) { scene.remove(mini.root); mini = null; document.body.classList.remove('mini'); $('#miniHud').innerHTML = ''; }
+  if (mini) { scene.remove(mini.root); mini.cleanup?.(); mini = null; document.body.classList.remove('mini'); $('#miniHud').innerHTML = ''; $('#miniLabels').innerHTML = ''; }
   giftTile = null; lastMiniAt = 0;
   powers = {}; wardCharges = 0; picking = null; document.body.classList.remove('picking'); renderPicker();
   R = { regions: [], spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
