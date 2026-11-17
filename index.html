@@ -209,7 +209,11 @@
 
   #overlay { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(8, 5, 25, .35); transition: opacity .3s; }
   #overlay.hidden { opacity: 0; pointer-events: none; }
-  .panel { background: var(--panel); border: 2px solid rgba(255,255,255,.12); border-radius: 26px; padding: 34px 40px 30px; max-width: 560px; width: 100%;
+  .quests { margin: 12px auto 0; max-width: 330px; text-align: left; }
+  .qrow { font-size: 14px; color: #e8e2ff; padding: 2px 4px; display: flex; gap: 8px; }
+  .qrow span { color: var(--muted); width: 14px; } .qrow em { margin-left: auto; font-style: normal; color: var(--muted); font-size: 12px; }
+  .qrow.done { color: var(--good); } .qrow.done span { color: var(--good); }
+  .panel { max-height: calc(100vh - 24px); overflow-y: auto; background: var(--panel); border: 2px solid rgba(255,255,255,.12); border-radius: 26px; padding: 34px 40px 30px; max-width: 560px; width: 100%;
     text-align: center; backdrop-filter: blur(8px); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
   .title { font-size: clamp(40px, 9vw, 68px); white-space: nowrap; font-weight: 700; line-height: .95; letter-spacing: .04em;
     background: linear-gradient(180deg, #fff3a8, #ff9bd8 55%, #8f7bff); -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -604,7 +608,7 @@ function trackRegion(t, quiet) {
   if (++regionCount < 2 && !quiet) return;            // two hops in a row before it counts (no flicker at borders)
   regionIdx = b; regionName = REGIONS[b][0].replace(/^The /, '').toUpperCase(); regionCand = -1;
   if (quiet || !R.regions || R.regions.includes(b)) { R.regions?.includes(b) || R.regions?.push(b); return; }
-  R.regions.push(b);
+  R.regions.push(b); questEvent('regions', R.regions.length);
   const pts = Math.round(300 * multiplier() * paceBonus());
   score += pts;
   banner('Entering ' + REGIONS[b][0], REGIONS[b][1] + '  ·  +' + pts.toLocaleString());
@@ -858,6 +862,7 @@ const ITEMS = [
   { slot: 'body', id: 'hoodie', name: 'Hoodie', why: 'Played on 5 different days', life: true, test: (r, L) => L.days.length >= 5 },
   { slot: 'body', id: 'tutu', name: 'Tutu', why: 'Reached BLAZING', test: r => r.maxTier >= 4 },
   { slot: 'body', id: 'holiday', name: 'Holiday Sweater', why: 'Hopped 2,000 times in total', life: true, test: (r, L) => L.hops >= 2000 },
+  { slot: 'body', id: 'sash', name: 'Scout Sash', why: "Finished all of a day's quests", life: true, test: (r, L) => (L.questDays || 0) >= 1 },
   { slot: 'body', id: 'medal', name: 'Gold Medal', why: "Topped today's board", test: r => r.top1 },
 
   { slot: 'back', id: 'backpack', name: 'Backpack', why: 'Reached zone 3', test: r => r.zone >= 3 },
@@ -865,6 +870,7 @@ const ITEMS = [
   { slot: 'back', id: 'shell', name: 'Turtle Shell', why: 'Rested on 15 stones in total', life: true, test: (r, L) => L.stones >= 15 },
   { slot: 'back', id: 'cape', name: 'Hero Cape', why: 'Broke 3 Wardens in total', life: true, test: (r, L) => L.wardens >= 3 },
   { slot: 'back', id: 'wings', name: 'Wings', why: 'Hopped 150 times in one run', test: r => r.hops >= 150 },
+  { slot: 'back', id: 'lantern', name: 'Lantern', why: "Finished all quests on 5 days", life: true, test: (r, L) => (L.questDays || 0) >= 5 },
   { slot: 'back', id: 'jetpack', name: 'Jetpack', why: 'Reached a 120 WPM pace', test: r => r.peakWpm >= 120 },
 ];
 const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
@@ -1187,6 +1193,19 @@ function buildItem(id) {
       for (let i = 0; i < 8; i++) { const cx = i * n / 8 + n / 16, cy = n * 0.5; x.beginPath(); x.moveTo(cx, cy - 10); x.lineTo(cx + 8, cy); x.lineTo(cx, cy + 10); x.lineTo(cx - 8, cy); x.fill(); }
       for (let i = 0; i < 16; i++) x.fillRect(i * n / 16, n * 0.32, 3, 3);
     }), 0xd62839); break;
+    case 'sash': {
+      const sash = add(new THREE.TorusGeometry(0.37, 0.045, 6, 32), M(0x2f8f5b), 0, 0.33, 0); sash.rotation.set(Math.PI / 2, 0.7, 0); sash.scale.set(1, 1, 0.6);
+      for (let i = 0; i < 3; i++) add(sph(0.035), M([0xffd23f, 0xff5ad1, 0x5ce1ff][i]), -0.17 + i * 0.1, 0.42 - i * 0.09, 0.33);
+      break;
+    }
+    case 'lantern': {
+      add(cyl(0.01, 0.01, 0.5, 4), M(0x4a3a2a), 0.12, 0.62, -0.3).rotation.x = 0.5;
+      const lamp = new THREE.Group(); lamp.position.set(0.12, 0.85, -0.5); g.add(lamp);
+      add(cyl(0.07, 0.08, 0.16, 6), new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0xffb000, emissiveIntensity: 1.6, transparent: true, opacity: .9 }), 0, 0, 0, lamp);
+      add(new THREE.ConeGeometry(0.09, 0.08, 6), M(0x3a3a46), 0, 0.12, 0, lamp);
+      g.userData.tick = () => { lamp.rotation.z = Math.sin(clock * 3) * 0.2; };
+      break;
+    }
     case 'medal': {
       add(new THREE.TorusGeometry(0.3, 0.015, 4, 24), M(0x2b6fff), 0, 0.3, 0).rotation.x = Math.PI / 2 - 0.4;
       add(cyl(0.075, 0.075, 0.02, 20), M(0xffc83d, { metalness: .8, roughness: .2, emissive: 0x553300 }), 0, 0.17, 0.355).rotation.x = Math.PI / 2 - 0.3;
@@ -1420,7 +1439,7 @@ function pickType(ch) {
   if (done) choosePower(done); else renderPicker();
 }
 function choosePower(k) {
-  powers[k] = (powers[k] || 0) + 1;
+  powers[k] = (powers[k] || 0) + 1; questEvent('power');
   if (k === 'heart') hearts++;
   if (k === 'ward') wardCharges++;
   picking = null; document.body.classList.remove('picking'); renderPicker();
@@ -1456,7 +1475,7 @@ function zapShades(dest, word) {
   for (const s of hit) {
     fireLaser(from, s.g.position.clone());
     const pts = Math.round(400 * multiplier() * paceBonus());
-    score += pts; R.shades++;
+    score += pts; R.shades++; questEvent('zap');
     popup('ZAP +' + pts, s.g.position.clone().setY(s.g.position.y + 0.9), 'combo');
     removeShade(s, 0x9dfcff);
   }
@@ -1762,6 +1781,7 @@ function updateBeacon(dt, ts) {
   }
 }
 function reachBeacon(t) {
+  questEvent('beacon');
   beaconChain++; R.beaconChain = Math.max(R.beaconChain, beaconChain);
   const pts = Math.round(300 * beaconChain * multiplier() * paceBonus());
   score += pts;
@@ -1909,7 +1929,7 @@ function bossDefeat() {
   const flawless = !b.damaged && errors === b.errors0;
   let pts = Math.round(1200 * (b.level + 1) * multiplier() * paceBonus());
   if (flawless) pts *= 2;
-  runKills++; if (flawless) runFlawless++;
+  runKills++; if (flawless) runFlawless++; questEvent('warden');
   score += pts;
   streak += 5; maxStreak = Math.max(maxStreak, streak);
   if (hearts < 5) hearts++;
@@ -2075,6 +2095,72 @@ function tip(id, text) {   // a one-time hint the first time you meet something
   const el = $('#tip'); el.textContent = ''; void el.offsetWidth; el.textContent = text;
   clearTimeout(tip.t); tip.t = setTimeout(() => { el.textContent = ''; }, 5000);
 }
+function toast(text) {   // like a tip, but always shown
+  const el = $('#tip'); el.textContent = ''; void el.offsetWidth; el.textContent = text;
+  clearTimeout(tip.t); tip.t = setTimeout(() => { el.textContent = ''; }, 4500);
+}
+
+/* ================================================================
+   DAILY QUESTS — three goals a day (same for everyone), progress
+   counts across all of today's runs
+   ================================================================ */
+const QUESTS = [
+  { id: 'bridges', text: 'Cross 2 bridges', ev: 'bridge', goal: 2 },
+  { id: 'zap', text: 'Zap 5 shades', ev: 'zap', goal: 5 },
+  { id: 'gems', text: 'Collect 8 gems', ev: 'gem', goal: 8 },
+  { id: 'spire', text: 'Reach a Spire', ev: 'spire', goal: 1 },
+  { id: 'warden', text: 'Break a Warden', ev: 'warden', goal: 1 },
+  { id: 'stones', text: 'Rest on 3 stones', ev: 'stone', goal: 3 },
+  { id: 'beacons', text: 'Reach 3 beacons', ev: 'beacon', goal: 3 },
+  { id: 'hops', text: 'Hop 150 times', ev: 'hop', goal: 150 },
+  { id: 'streak', text: 'Reach a 25 streak', ev: 'streak', goal: 25, max: true },
+  { id: 'clear', text: 'Clear an area', ev: 'clear', goal: 1 },
+  { id: 'regions', text: 'Visit 3 regions in one run', ev: 'regions', goal: 3, max: true },
+  { id: 'score', text: 'Score 15,000 in one run', ev: 'score', goal: 15000, max: true },
+  { id: 'power', text: 'Pick 2 powers', ev: 'power', goal: 2 },
+  { id: 'stonehop', text: 'Hop on a resting stone with space', ev: 'stonehop', goal: 1 },
+];
+let quest = { date: null, ids: [], progress: {}, done: [] };
+try { quest = { ...quest, ...JSON.parse(safeGet('hextyper-quests') || '{}') }; } catch (e) {}
+const saveQuest = () => safeSet('hextyper-quests', JSON.stringify(quest));
+const DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' });
+function questDay() { return NET.date || DAY_FMT.format(new Date()); }   // the island's day (Mountain time), like the server
+function ensureQuests() {
+  const day = questDay();
+  if (quest.date === day && quest.ids.length === 3) return;
+  let h = 2166136261; for (const c of 'quests:' + day) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  const rnd = mulberry32(h >>> 0), pool = QUESTS.map(q => q.id);
+  const ids = [];
+  while (ids.length < 3) { const id = pool.splice(rnd() * pool.length | 0, 1)[0]; ids.push(id); }
+  quest = { date: day, ids, progress: {}, done: [] };
+  saveQuest();
+}
+function questEvent(ev, n = 1) {
+  if (state !== 'play') return;
+  ensureQuests();
+  for (const id of quest.ids) {
+    const q = QUESTS.find(x => x.id === id);
+    if (q.ev !== ev || quest.done.includes(id)) continue;
+    quest.progress[id] = q.max ? Math.max(quest.progress[id] || 0, n) : (quest.progress[id] || 0) + n;
+    if (quest.progress[id] >= q.goal) {
+      quest.done.push(id);
+      const all = quest.done.length === quest.ids.length;
+      if (all) { life.questDays = (life.questDays || 0) + 1; saveLife(); }
+      toast(all ? `✔ All of today's quests done! A reward awaits at the end of the run.` : `✔ Quest done: ${q.text}`);
+      [0, 4, 7, 12].forEach((k, i) => tone(660 * 2 ** (k / 12), 0.18, 'triangle', 0.06, 0, i * 0.06));
+    }
+    saveQuest();
+  }
+}
+function questsHTML() {
+  ensureQuests();
+  const rows = quest.ids.map(id => {
+    const q = QUESTS.find(x => x.id === id), done = quest.done.includes(id), p = Math.min(q.goal, quest.progress[id] || 0);
+    return `<div class="qrow${done ? ' done' : ''}"><span>${done ? '✔' : '○'}</span>${q.text}<em>${done ? '' : q.goal > 1 ? `${p.toLocaleString()}/${q.goal.toLocaleString()}` : ''}</em></div>`;
+  }).join('');
+  return `<div class="quests"><div class="sub" style="margin-bottom:4px">TODAY'S QUESTS</div>${rows}</div>`;
+}
+
 function popup(text, worldPos, cls = '') {
   const [sx, sy] = project(worldPos.x, worldPos.y, worldPos.z);
   const el = document.createElement('div');
@@ -2309,7 +2395,7 @@ function updateSpire(dt) {
 }
 if (new URLSearchParams(location.search).has('spire')) window.__spireXY = () => { const { x, z } = hx(...currentSpire()); return project(x, 0, z); };
 function reachSpire() {
-  spireLeg++; R.spires = (R.spires || 0) + 1;
+  spireLeg++; R.spires = (R.spires || 0) + 1; questEvent('spire');
   const pts = Math.round(1500 * (1 + 0.5 * (spireLeg - 1)) * multiplier() * paceBonus());   // grows gently each leg
   score += pts;
   if (hearts < 5) hearts++;
@@ -2333,6 +2419,7 @@ function reachSpire() {
 let syncT = 0;
 function areaCleared() {
   const from = player.tile, P = player.g.position;
+  questEvent('clear');
   const pts = Math.round(500 * multiplier() * paceBonus());
   score += pts;
   banner('AREA CLEARED!', '+' + pts.toLocaleString() + '  ·  off to fresh ground');
@@ -2405,6 +2492,7 @@ function startHop(t) {
   const sb = speedBonus(recordWord(t.shown.length));   // every word is paid by how fast you typed it
   const pts = Math.max(1, Math.round(t.shown.length * 10 * m * sb));
   score += pts; streak++; hops++; maxStreak = Math.max(maxStreak, streak);
+  questEvent('hop'); questEvent('streak', streak); questEvent('score', score);
   popup('+' + pts + (sb >= 2 ? ' ⚡⚡' : sb >= 1.4 ? ' ⚡' : ''), new THREE.Vector3(t.x, topOf(t) + 1.4, t.z));
   const nm = multiplier();
   R.maxMult = Math.max(R.maxMult, nm);
@@ -2438,7 +2526,7 @@ function land() {
   player.fuseMax = computeFuse(); player.fuse = player.fuseMax;
   player.restMax = 8 * (1 + (powers.stone || 0));
   player.rest = t.type === 'stone' ? player.restMax : 0;
-  if (!wasDrop) { if (t.type === 'stone') R.stones++; if (wasBridge) R.bridges++; }
+  if (!wasDrop) { if (t.type === 'stone') { R.stones++; questEvent('stone'); } if (wasBridge) { R.bridges++; questEvent('bridge'); } }
   trackRegion(t, false);
   if (t.type === 'stone') tip('stone', '◈ A resting stone. Catch your breath and plan your path.');
   if (wasDrop) return;
@@ -2467,7 +2555,7 @@ function land() {
 function collect(t) {
   const pos = new THREE.Vector3(t.x, topOf(t) + 1.2, t.z);
   if (t.type === 'gem') {
-    R.gems++;
+    R.gems++; questEvent('gem');
     const pts = Math.round(250 * multiplier() * paceBonus()); score += pts;
     popup('◆ +' + pts, pos.clone().setY(pos.y + 0.6), 'gem'); burst(pos, 0xff5ad1, 24, 4, 3); sfx.gem();
   } else if (t.type === 'time') {
@@ -2662,6 +2750,7 @@ function showTitle() {
     <div class="tag">Type a word to hop. The ground won't wait.</div>
     <div class="cta">Press Enter to begin</div>
     ${titleBoard()}
+    ${questsHTML()}
     ${best ? `<div class="sub" style="margin-top:8px">YOUR BEST ${best.toLocaleString()}</div>` : ''}
     <div class="hatline" id="hatline">${wardrobeHTML()}</div>`;
   $('#overlay').classList.add('side');
@@ -2718,7 +2807,7 @@ addEventListener('keydown', e => {
       // easter egg: hopping on a resting stone refills its rest, three times per stone
       const t = player.tile;
       if (t && t.type === 'stone' && (t.stoneHops || 0) < 3) {
-        t.stoneHops = (t.stoneHops || 0) + 1; player.rest = player.restMax || 8;
+        t.stoneHops = (t.stoneHops || 0) + 1; questEvent('stonehop'); player.rest = player.restMax || 8;
         const P = player.g.position;
         burst(P.clone().setY(P.y + 0.3), 0x8fe8ff, 14, 2.5, 2);
         popup(t.stoneHops < 3 ? '◈ rested!' : '◈ the stone is tired', P.clone().setY(P.y + 1.6), 'time');
