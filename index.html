@@ -104,6 +104,21 @@
   .newhat { margin: -4px 0 14px; padding: 10px 14px; border-radius: 14px; background: rgba(255, 210, 63, .12); border: 2px solid rgba(255, 210, 63, .45);
     color: #ffe9a8; font-size: 16px; animation: pulse 1.6s ease-in-out infinite; }
   .newhat b { color: #ffd23f; font-size: 20px; }
+  .initials { display: flex; gap: 10px; justify-content: center; margin: 4px 0 8px; }
+  .initials span { width: 54px; height: 64px; border-radius: 12px; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.18);
+    font: 800 38px/60px 'JetBrains Mono', monospace; color: #fff; }
+  .initials span.cur { border-color: var(--good); animation: pulse 1.2s ease-in-out infinite; }
+  .postmsg { color: var(--bad); font-size: 14px; margin-bottom: 6px; min-height: 18px; }
+  .board { margin: 6px 0 12px; text-align: left; }
+  .board .row { display: grid; grid-template-columns: 34px 58px 28px 1fr 74px; align-items: center; padding: 5px 10px; border-radius: 10px;
+    font-size: 16px; color: #ddd6ff; }
+  .board .row:nth-child(odd) { background: rgba(255,255,255,.04); }
+  .board .row.me { background: rgba(125,255,176,.16); color: #fff; outline: 2px solid rgba(125,255,176,.5); }
+  .board .row b { color: var(--muted); } .board .ini { font: 800 17px 'JetBrains Mono', monospace; letter-spacing: .06em; }
+  .board .sc { text-align: right; font-weight: 700; } .board .wpm { text-align: right; font-size: 12px; color: var(--muted); }
+  .board .gap { text-align: center; color: var(--muted); font-size: 13px; padding: 2px; }
+  .ranks { font-size: 13px; letter-spacing: .1em; color: var(--muted); margin-bottom: 14px; font-weight: 600; }
+  .ranks b { color: var(--next); }
   #hype { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s, box-shadow .6s; animation: hype 1s ease-in-out infinite; }
   @keyframes hype { 50% { filter: brightness(1.5); } }
   .tierpop { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); font: 700 64px 'Fredoka'; letter-spacing: .08em; pointer-events: none;
@@ -370,12 +385,25 @@ heartGeo.center();
 const heartMat = new THREE.MeshStandardMaterial({ color: 0xff4d6d, emissive: 0xff1744, emissiveIntensity: .6, roughness: .3 });
 
 const PAL = [0x8ee35c, 0x4fd6a8, 0xf4d37b, 0xf59fc8, 0xb7a6ff, 0xe9f3ff].map(c => new THREE.Color(c));
+/* Daily Island: every tile is generated from hash(worldSeed, q, r), so the
+   island is identical for everyone that day, whichever way they walk. */
+let worldSeed = (Math.random() * 2 ** 32) >>> 0;
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function tileSeed(q, r) {
+  let h = worldSeed ^ Math.imul(q, 0x9E3779B1) ^ Math.imul(r, 0x85EBCA77);
+  h = Math.imul(h ^ h >>> 16, 0x7FEB352D); h = Math.imul(h ^ h >>> 15, 0x846CA68B);
+  return (h ^ h >>> 16) >>> 0;
+}
+let trng = Math.random;                       // the current tile's generator
+const trand = (a, b) => a + trng() * (b - a);
 function biomeColor(x, z) {
   const n = (Math.sin(x * 0.045 + 1.3) + Math.sin(z * 0.038 - 0.7) + Math.sin((x + z) * 0.021)) / 3;
   const t = clamp((n * 0.5 + 0.5) * (PAL.length - 1), 0, PAL.length - 1.001);
   const i = Math.floor(t);
   const c = PAL[i].clone().lerp(PAL[i + 1], t - i);
-  c.offsetHSL(rand(-0.015, 0.015), 0, rand(-0.05, 0.04));
+  c.offsetHSL(trand(-0.015, 0.015), 0, trand(-0.05, 0.04));
   return c;
 }
 const RED = new THREE.Color(0xff3355);
@@ -403,31 +431,31 @@ function makeItem(type) {
 
 function createTile(q, r, type = 'plain', opts = {}) {
   const { x, z } = hx(q, r);
-  const baseY = opts.flat ? 0 : (Math.floor(Math.random() * 3)) * 0.16;
+  const baseY = opts.flat ? 0 : (Math.floor(trng() * 3)) * 0.16;
   const g = new THREE.Group();
   const topMat = new THREE.MeshStandardMaterial({ color: biomeColor(x, z), flatShading: true, roughness: .85 });
   const top = new THREE.Mesh(topGeo, topMat); top.receiveShadow = true; top.castShadow = true;
-  const base = new THREE.Mesh(baseGeos[Math.random() * 4 | 0], rockMats[Math.random() * 4 | 0]); base.castShadow = true; base.receiveShadow = true;
+  const base = new THREE.Mesh(baseGeos[trng() * 4 | 0], rockMats[trng() * 4 | 0]); base.castShadow = true; base.receiveShadow = true;
   g.add(top, base);
 
   if (type === 'plain' && !opts.bare) {
-    const roll = Math.random();
+    const roll = trng();
     if (roll < 0.28) {
-      const n = Math.random() < 0.35 ? 2 : 1;
+      const n = trng() < 0.35 ? 2 : 1;
       for (let i = 0; i < n; i++) {
         const tr = new THREE.Group();
-        const a = rand(0, Math.PI * 2), d = rand(0.55, 0.7);
+        const a = trand(0, Math.PI * 2), d = trand(0.55, 0.7);
         tr.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
-        const s = rand(0.7, 1.15); tr.scale.setScalar(s);
+        const s = trand(0.7, 1.15); tr.scale.setScalar(s);
         const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-        const leaf = new THREE.Mesh(leafGeo, leafMats[Math.random() * 4 | 0]); leaf.castShadow = true;
+        const leaf = new THREE.Mesh(leafGeo, leafMats[trng() * 4 | 0]); leaf.castShadow = true;
         tr.add(trunk, leaf); g.add(tr);
       }
     } else if (roll < 0.42) {
       for (let i = 0; i < 2; i++) {
         const p = new THREE.Mesh(rockGeo, pebbleMat);
-        const a = rand(0, Math.PI * 2), d = rand(0.5, 0.72);
-        p.position.set(Math.cos(a) * d, 0.05, Math.sin(a) * d); p.scale.setScalar(rand(0.6, 1.2)); p.rotation.set(rand(0, 3), rand(0, 3), 0);
+        const a = trand(0, Math.PI * 2), d = trand(0.5, 0.72);
+        p.position.set(Math.cos(a) * d, 0.05, Math.sin(a) * d); p.scale.setScalar(trand(0.6, 1.2)); p.rotation.set(trand(0, 3), trand(0, 3), 0);
         g.add(p);
       }
     }
@@ -438,7 +466,7 @@ function createTile(q, r, type = 'plain', opts = {}) {
   g.position.set(x, baseY - 9, z);
   scene.add(g);
   const t = { q, r, k: key(q, r), x, z, baseY, g, topMat, baseColor: topMat.color.clone(), type, item, state: 'solid',
-    rise: 0, riseDur: opts.riseDur || rand(0.5, 0.9), crumble: 0, vy: 0, spin: null, word: null, label: null, phase: rand(0, 6) };
+    rise: 0, riseDur: opts.riseDur || trand(0.5, 0.9), crumble: 0, vy: 0, spin: null, word: null, label: null, phase: trand(0, 6) };
   tiles.set(t.k, t);
   return t;
 }
@@ -452,21 +480,23 @@ function isChasm(x, z) {
 
 function ensureWorld(cq, cr, safe = false) {
   const R = 9;
-  const holeP = Math.min(0.16, 0.07 + hops * 0.0008);
+
   for (let dq = -R; dq <= R; dq++) {
     for (let dr = Math.max(-R, -dq - R); dr <= Math.min(R, -dq + R); dr++) {
       const q = cq + dq, r = cr + dr, k = key(q, r);
       if (generated.has(k)) continue;
       generated.add(k);
+      trng = mulberry32(tileSeed(q, r));
       const d = hdist(q, r, cq, cr);
+      const holeP = Math.min(0.16, 0.07 + hdist(q, r, 0, 0) * 0.002);   // sparser farther out
       const isSafe = safe && d <= 2;
       if (!isSafe) {
         const { x, z } = hx(q, r);
-        if (isChasm(x, z) || Math.random() < holeP) continue;
+        if (isChasm(x, z) || trng() < holeP) continue;
       }
       let type = 'plain';
       if (!isSafe) {
-        const roll = Math.random();
+        const roll = trng();
         if (roll < 0.07) type = 'gem';
         else if (roll < 0.085) type = 'time';
         else if (roll < 0.093) type = 'heart';
@@ -474,6 +504,7 @@ function ensureWorld(cq, cr, safe = false) {
       createTile(q, r, type, { flat: isSafe && d === 0, bare: isSafe && d === 0 });
     }
   }
+  trng = Math.random;
   // cull far tiles
   for (const t of tiles.values()) {
     if (hdist(t.q, t.r, cq, cr) > 12) { disposeTile(t); tiles.delete(t.k); }
@@ -1379,6 +1410,80 @@ function checkZone() {
 }
 
 /* ================================================================
+   LEADERBOARD — Daily Island, arcade initials
+   ================================================================ */
+const NET = { daily: false, board: false, date: null, token: null, top: null, nextSeed: null };
+const HAT_ICON = { beanie: '🧶', party: '🎉', tophat: '🎩', propeller: '🧢', viking: '🪓', crown: '👑', halo: '😇', wizard: '🧙', flame: '🔥' };
+const CLASS_LABEL = { sprout: '🌱 SPROUTS', runner: '🏃 RUNNERS', blaze: '🔥 BLAZERS', comet: '☄️ COMETS' };
+let runLog = { path: [], keys: [] }, lastKeyMs = 0;
+let post = null;   // game-over posting: { stage: 'initials' | 'posting' | 'done', letters, stats, result, error }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+async function loadDaily() {
+  try {
+    const d = await api('/api/daily');
+    NET.daily = true; NET.board = !!d.board; NET.date = d.date; worldSeed = d.seed >>> 0;
+    if (NET.board) { const b = await api('/api/board?scope=today'); NET.top = b.rows[0] || null; }
+  } catch (e) { NET.daily = NET.board = false; }
+}
+const fmtDate = d => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).toUpperCase();
+function logHop(q, r, respawned) {
+  if (runLog.path.length < 20000) runLog.path.push(respawned ? [Math.round(playTime * 1000), q, r, 1] : [Math.round(playTime * 1000), q, r]);
+}
+function logKey() {
+  const now = Math.round(playTime * 1000);
+  if (runLog.keys.length < 60000) runLog.keys.push(now - lastKeyMs);
+  lastKeyMs = now;
+}
+function renderPost() {
+  const box = $('#postbox'); if (!box || !post) return;
+  if (post.stage === 'initials') {
+    const L = post.letters;
+    box.innerHTML = `<div class="postmsg">${post.error || ''}</div>
+      <div class="initials">${[0, 1, 2].map(i => `<span class="${i === Math.min(L.length, 2) && L.length < 3 ? 'cur' : ''}">${L[i] || ''}</span>`).join('')}</div>
+      <div class="sub">TYPE YOUR INITIALS · ENTER TO POST · ESC TO SKIP</div>`;
+  } else if (post.stage === 'posting') {
+    box.innerHTML = `<div class="sub" style="margin:26px 0">POSTING…</div>`;
+  }
+}
+function renderBoard() {
+  const r = post.result;
+  const rows = r.rows.map((x, i) => {
+    const me = x.initials === post.letters && x.score === post.stats.score;
+    return `<div class="row${me ? ' me' : ''}"><b>${i + 1}</b><span class="ini">${x.initials}</span><span>${HAT_ICON[x.hat] || ''}</span>` +
+      `<span class="sc">${x.score.toLocaleString()}</span><span class="wpm">${x.peak_wpm} WPM</span></div>`;
+  }).join('');
+  const mine = r.rankToday > r.rows.length ? `<div class="gap">⋯</div><div class="row me"><b>${r.rankToday}</b><span class="ini">${post.letters}</span>` +
+    `<span>${HAT_ICON[post.stats.hat] || ''}</span><span class="sc">${post.stats.score.toLocaleString()}</span><span class="wpm">${post.stats.peakWpm} WPM</span></div>` : '';
+  $('#panel').innerHTML = `
+    <div class="title" style="font-size:40px">TODAY'S ISLAND</div>
+    <div class="sub" style="margin:4px 0 8px">${fmtDate(r.date)}</div>
+    <div class="board">${rows}${mine}</div>
+    <div class="ranks">ALL-TIME <b>#${r.rankAll}</b> · ${CLASS_LABEL[r.cls]} TODAY <b>#${r.rankClass}</b></div>
+    <div class="cta">Press Enter to run again</div>
+    <div class="hatline" id="hatline">${hatLine()}</div>`;
+}
+async function submitRun() {
+  const p = post;
+  p.stage = 'posting'; p.error = null; renderPost();
+  safeSet('hextyper-initials', p.letters);
+  try {
+    p.result = await api('/api/submit', { token: NET.token, initials: p.letters, ...p.stats });
+    NET.token = null; NET.top = p.result.rows[0] || NET.top;
+    if (post === p) { p.stage = 'done'; renderBoard(); }
+  } catch (e) {
+    if (post !== p) return;
+    if (/initials/.test(e.message)) { p.stage = 'initials'; p.letters = ''; p.error = e.message; renderPost(); return; }
+    p.stage = 'done';
+    $('#postbox').innerHTML = `<div class="postmsg">Couldn't post: ${e.message}</div><div class="cta">Press Enter to run again</div>`;
+  }
+}
+
+/* ================================================================
    GAME FLOW
    ================================================================ */
 function computeFuse() {
@@ -1411,6 +1516,7 @@ function startHop(t) {
   player.hop = { from: player.g.position.clone(), t: 0, dur: 0.2, h: 1.1 + curTier * 0.15, flip: curTier >= 5 || (curTier >= 3 && hops % 3 === 0) };
   player.face = Math.atan2(t.x - player.g.position.x, t.z - player.g.position.z);
   player.tile = t; player.q = t.q; player.r = t.r;
+  logHop(t.q, t.r);
   buffer = '';
   ensureWorld(t.q, t.r);
   assignWords();
@@ -1511,6 +1617,7 @@ function respawn() {
   player.g.position.set(t.x, 10, t.z);
   player.hop = { from: player.g.position.clone(), t: 0, dur: 0.55, h: 0, drop: true };
   player.invuln = 2.2;
+  logHop(q, r, true);
   assignWords();
 }
 
@@ -1521,7 +1628,7 @@ function resetWorld() {
   bossNext = new URLSearchParams(location.search).has('boss') ? 3 : BOSS_EVERY; wardenLevel = 0;
   $('#sentence').classList.add('hidden');
   lastDir = -1; sameDir = 0; heading = null;
-  NP = NP.map(() => rand(0, Math.PI * 2));
+  { const r = mulberry32(worldSeed ^ 0xC0FFEE); NP = NP.map(() => r() * Math.PI * 2); }
   for (const t of tiles.values()) disposeTile(t);
   tiles.clear(); generated.clear();
   for (const t of fallers) disposeTile(t);
@@ -1546,7 +1653,13 @@ function startGame() {
   // start from (a little under) your last pace, then warm up quickly
   pace = clamp((+safeGet('hextyper-pace') || 1.6) * 0.8, 1.6, PACE_MAX); peakPace = pace; paceWords = 0;
   document.body.classList.remove('slow');
+  if (NET.nextSeed != null) { worldSeed = NET.nextSeed; NET.nextSeed = null; }   // a new day began
   resetWorld();
+  runLog = { path: [], keys: [] }; lastKeyMs = 0; post = null; NET.token = null;
+  if (NET.board) api('/api/start', {}).then(r => {
+    NET.token = r.token;
+    if ((r.seed >>> 0) !== worldSeed) { NET.nextSeed = r.seed >>> 0; NET.date = r.date; }
+  }).catch(() => {});
   state = 'play';
   $('#overlay').classList.add('hidden');
   $('#overlay').classList.remove('side');
@@ -1579,6 +1692,10 @@ function gameOver() {
   let hatMsg = '';
   if (fresh.length) hatMsg = `<div class="newhat">🎩 NEW HAT${fresh.length > 1 ? 'S' : ''}! ${fresh.map(h => `<b>${h.name}</b>`).join(' · ')}<br><span style="font-size:13px">for: ${fresh.map(h => h.why).join(' · ')}</span></div>`;
 
+  const stats = { score, hops, peakWpm: Math.min(250, wpmOf(peakPace)), avgWpm: Math.min(250, wpm), accuracy: acc, kills: runKills,
+    hat: hatSave.equipped || null, durationMs: Math.round(playTime * 1000), log: runLog };
+  post = NET.board && NET.token && score > 0 ? { stage: 'initials', letters: safeGet('hextyper-initials') || '', stats } : null;
+
   setTimeout(() => {
     if (state !== 'over') return;
     // put the blob back on a fresh island to show off its hat
@@ -1596,8 +1713,9 @@ function gameOver() {
         <div><b>${maxStreak}</b><span>BEST STREAK</span></div>
       </div>
       ${hatMsg}
-      <div class="cta">Press Enter to run again</div>
+      <div id="postbox">${post ? '' : '<div class="cta">Press Enter to run again</div>'}</div>
       <div class="hatline" id="hatline">${hatLine()}</div>`;
+    renderPost();
     $('#overlay').classList.add('side');
     $('#overlay').classList.remove('hidden');
   }, 1100);
@@ -1608,7 +1726,8 @@ function showTitle() {
     <div class="title">HEXTYPER</div>
     <div class="tag">Type a word to hop. The ground won't wait.</div>
     <div class="cta">Press Enter to begin</div>
-    ${best ? `<div class="sub" style="margin-top:14px">BEST ${best.toLocaleString()}</div>` : ''}
+    ${NET.daily ? `<div class="sub" style="margin-top:16px">TODAY'S ISLAND · ${fmtDate(NET.date)}${NET.top ? ` · TOP: ${NET.top.initials} ${NET.top.score.toLocaleString()}` : ''}</div>` : ''}
+    ${best ? `<div class="sub" style="margin-top:6px">YOUR BEST ${best.toLocaleString()}</div>` : ''}
     <div class="hatline" id="hatline">${hatLine()}</div>`;
   $('#overlay').classList.add('side');
   $('#overlay').classList.remove('hidden');
@@ -1630,6 +1749,18 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (state !== 'play') {
     if (showcase && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); cycleHat(e.key === 'ArrowLeft' ? -1 : 1); return; }
+    if (state === 'over' && post && $('#postbox')) {
+      if (post.stage === 'posting') { e.preventDefault(); return; }
+      if (post.stage === 'initials') {
+        e.preventDefault();
+        if (/^[a-zA-Z]$/.test(e.key) && post.letters.length < 3) { post.letters += e.key.toUpperCase(); sfx.key(post.letters.length); }
+        else if (e.key === 'Backspace') post.letters = post.letters.slice(0, -1);
+        else if (e.key === 'Escape') { post.stage = 'done'; $('#postbox').innerHTML = '<div class="cta">Press Enter to run again</div>'; return; }
+        else if (e.key === 'Enter' && post.letters.length === 3) { submitRun(); return; }
+        post.error = null; renderPost();
+        return;
+      }
+    }
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       if (state === 'paused') { state = 'play'; $('#overlay').classList.add('hidden'); ac(); }
@@ -1648,7 +1779,7 @@ addEventListener('keydown', e => {
   const live = choices.filter(t => t.state === 'solid' && t.word);
   const matches = live.filter(t => t.word.startsWith(cand));
   if (!matches.length) { typeError(); return; }
-  buffer = cand; correct++;
+  buffer = cand; correct++; logKey();
   sfx.key(buffer.length - 1);
   const done = matches.find(t => t.word === buffer);
   if (done) requestHop(done);
@@ -1865,6 +1996,7 @@ function frame(now) {
 }
 resetWorld();
 showTitle();
+loadDaily().then(() => { if (state === 'title') { resetWorld(); showTitle(); } });
 requestAnimationFrame(frame);
 </script>
 </body>
