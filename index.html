@@ -695,15 +695,23 @@ function landAt(q, r) {
 /* ---------- Bridges: rare plank walkways straight across a chasm ----------
    From a land hex, look along a direction: if 1-3 chasm hexes are followed by land, that's a crossing.
    About one crossing in twelve gets a bridge (seeded, so it's the same for everyone). */
-const BRIDGE_CHANCE = 0.085;
+const BRIDGE_CHANCE = 0.16;   // longer spans are rarer, so a higher roll keeps about the same number of bridges
+// A bridge spans at least 4 hexes (up to 7), across a gap that includes part of a real chasm.
 function crossing(q, r, d) {
   const [dq, dr] = DIRS[d];
-  for (let k = 1; k <= 4; k++) {
+  let sawChasm = false;
+  for (let k = 1; k <= 7; k++) {
     const nq = q + dq * k, nr = r + dr * k;
-    if (landAt(nq, nr)) return k >= 2 ? { q: nq, r: nr, k } : null;
-    if (!chasmKind(hx(nq, nr).x, hx(nq, nr).z)) return null;   // a random hole, not a chasm: no bridge
+    if (landAt(nq, nr)) return k >= 4 && sawChasm ? { q: nq, r: nr, k } : null;
+    if (chasmKind(hx(nq, nr).x, hx(nq, nr).z)) sawChasm = true;
   }
   return null;
+}
+// Do segments a-b and c-d properly cross (sharing an end doesn't count)?
+function segmentsCross(a, b, c, d) {
+  if (a === c || a === d || b === c || b === d) return false;
+  const o = (p, q, r) => Math.sign((q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x));
+  return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
 }
 const bridgeRoll = (q, r, d) => mulberry32(tileSeed(q, r) ^ Math.imul(d + 1, 0x9E3779B1))() < BRIDGE_CHANCE;
 const partnerCache = new Map();
@@ -760,7 +768,9 @@ function syncBridges() {
       const o = tiles.get(key(p.q, p.r));
       if (!o || o.state !== 'solid' || o.rise < 1) continue;
       const bk = bridgeKey(t, o);
-      if (!bridges.has(bk)) bridges.set(bk, { a: t, b: o, g: buildBridge(t, o) });
+      if (bridges.has(bk)) continue;
+      if ([...bridges.values()].some(br => segmentsCross(t, o, br.a, br.b))) continue;   // never cross another bridge
+      bridges.set(bk, { a: t, b: o, g: buildBridge(t, o) });
     }
   }
 }
@@ -2008,6 +2018,8 @@ function typedReach(word, typed) {
   }
   return i;
 }
+// Is the player partway through a story-stone phrase?
+const phraseTyping = () => !!buffer && choices.some(t => t.type === 'lore' && t.shown && t.shown.includes(' ') && typedReach(t.shown, buffer) >= 0);
 const typedDone = (word, typed) => { const i = typedReach(word, typed); return i >= 0 && word.slice(i).trim() === ''; };
 function renderLabels() {
   for (const t of choices) {
@@ -3812,7 +3824,9 @@ addEventListener('keydown', e => {
     noteMiss(exp); typeError(); return;
   }
   noteLetter(ch, buffer.replace(/ /g, '').length > 0);
+  const startingPhrase = !buffer && matches.some(t => t.type === 'lore' && t.shown.includes(' '));
   buffer = cand; correct++; logKey();
+  if (startingPhrase && phraseTyping()) player.fuse = player.fuseMax;   // a fresh clock for a long phrase
   if (gentle()) player.fuse = Math.min(player.fuseMax, player.fuse + gentle() * player.fuseMax * 0.35);   // every letter buys time
   sfx.key(buffer.length - 1);
   const done = matches.find(t => typedDone(t.shown, buffer));
@@ -3916,7 +3930,8 @@ function update(dt) {
       if (playing) maybeOfferPowers();
       if (playing) {
         let burn = (choices.length ? 1 : 4) * ts * (bossActive() ? 0 : 1)   // the ground holds still while you fight
-          * (buffer ? 1 - gentle() : 1);   // beginners: the ground waits while you're mid-word
+          * (buffer ? 1 - gentle() : 1)   // beginners: the ground waits while you're mid-word
+          * (phraseTyping() ? 0.25 : 1);   // typing a story-stone phrase: the clock slows right down
         if (t.type === 'stone' && player.rest > 0) { player.rest -= dt; burn = 0; }   // resting stone: time stands still for a while
         player.fuse -= dt * burn;
         const p = clamp(player.fuse / player.fuseMax, 0, 1);
