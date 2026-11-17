@@ -41,6 +41,7 @@
   .lbl.heart { border-color: var(--heart); } .lbl.heart::before { content: '♥ '; color: var(--heart); }
   .lbl.shade { border-color: var(--bad); background: rgba(80, 6, 40, .88); } .lbl.shade::before { content: '☠ '; color: var(--bad); }
   .lbl.beacon { border-color: #ffd23f; background: rgba(70, 50, 0, .88); box-shadow: 0 0 18px rgba(255, 210, 63, .6); } .lbl.beacon::before { content: '★ '; color: #ffd23f; }
+  .lbl.gift { border-color: #ff8ad8; box-shadow: 0 0 16px rgba(255, 138, 216, .6); } .lbl.gift::before { content: '🎁 '; }
   .lbl.lore { border-color: #c9b8ff; background: rgba(40, 24, 80, .9); } .lbl.lore::before { content: '📜 '; }
   .lbl.stone { border-color: #8fe8ff; } .lbl.stone::before { content: '◈ '; color: #8fe8ff; }
   .lbl.bridge::before { content: '≡ '; color: #d9a66b; }
@@ -83,6 +84,14 @@
   #picker .pw { font: 800 20px 'JetBrains Mono', monospace; color: #fff; } #picker .pw .d { color: var(--good); }
   body.picking #labels .lbl { opacity: .12; }
   #powers { margin-top: 3px; font-size: 15px; letter-spacing: 4px; } #powers small { font-size: 10px; color: var(--next); letter-spacing: 0; }
+  #miniHud { position: fixed; left: 50%; top: 9%; transform: translateX(-50%); text-align: center; pointer-events: none; z-index: 4; }
+  #miniHud:empty { display: none; }
+  #miniHud .mt { font: 700 22px 'Fredoka'; letter-spacing: .12em; color: #ffd23f; text-shadow: 0 3px 0 rgba(0,0,0,.4); }
+  #miniHud .mw { font: 800 44px 'JetBrains Mono', monospace; color: #fff; margin: 4px 0; text-shadow: 0 4px 0 rgba(0,0,0,.45);
+    background: rgba(16,10,38,.75); border-radius: 16px; padding: 4px 22px; display: inline-block; }
+  #miniHud .mw .d { color: var(--good); } #miniHud .mw .n { color: var(--next); text-decoration: underline; text-underline-offset: 6px; }
+  #miniHud .mh { font-size: 15px; color: #e8e2ff; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
+  body.mini #labels { display: none; }
   #journey { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(440px, 46vw); text-align: center;
     background: rgba(16, 10, 38, .72); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 6px 30px 7px 14px; }
   #journey #jtext { color: #e8e2ff; }
@@ -259,6 +268,7 @@
   <div class="bl sub" id="stats"></div>
   <div class="br sub"><kbd>⌫</kbd> fix &nbsp; <kbd>esc</kbd> clear</div>
 </div>
+<div id="miniHud"></div>
 <div id="flash"></div>
 <div id="banner"></div>
 <div id="overlay"><div class="panel" id="panel"></div></div>
@@ -2276,6 +2286,7 @@ const QUESTS = [
   { id: 'regions', text: 'Visit 3 regions in one run', ev: 'regions', goal: 3, max: true },
   { id: 'score', text: 'Score 15,000 in one run', ev: 'score', goal: 15000, max: true },
   { id: 'power', text: 'Pick 2 powers', ev: 'power', goal: 2 },
+  { id: 'mini', text: 'Open a gift', ev: 'mini', goal: 1 },
   { id: 'stonehop', text: 'Hop on a resting stone with space', ev: 'stonehop', goal: 1 },
 ];
 let quest = { date: null, ids: [], progress: {}, done: [] };
@@ -2569,6 +2580,220 @@ function reachSpire() {
 }
 
 /* ================================================================
+   MINI-GAMES — now and then a gift box appears on a nearby hex. Hop
+   onto it for a brief, light-hearted mini-game in its own little scene,
+   then drop right back into your run with a bonus.
+   ================================================================ */
+const MINI_AT = new THREE.Vector3(6000, 0, 6000);   // far away from the island
+const miniCam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
+addEventListener('resize', () => { miniCam.aspect = innerWidth / innerHeight; miniCam.updateProjectionMatrix(); });
+const MINIGAMES = {};                // kind -> builder(root) returning { update(dt), key(ch), back() }
+const MINI_FORCE = new URLSearchParams(location.search).get('mini');   // ?mini=bowling for playtesting
+let mini = null, lastMiniAt = 0, giftTile = null;
+const giftMats = [0xff5ad1, 0x5ce1ff, 0x7dffb0].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .4, flatShading: true }));
+const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xaa7a00, emissiveIntensity: .4, roughness: .3 });
+function makeGift() {
+  const g = new THREE.Group(); g.position.y = 0.42;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.5), giftMats[Math.random() * 3 | 0]); box.castShadow = true; g.add(box);
+  for (const r of [0, Math.PI / 2]) { const rb = new THREE.Mesh(new THREE.BoxGeometry(0.53, 0.44, 0.09), ribbonMat); rb.rotation.y = r; g.add(rb); }
+  for (const sd of [-1, 1]) { const bow = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.03, 6, 12), ribbonMat); bow.position.set(0.07 * sd, 0.27, 0); bow.rotation.y = Math.PI / 2; g.add(bow); }
+  return g;
+}
+if (MINI_FORCE) window.__giftXY = () => giftTile ? project(giftTile.x, topOf(giftTile), giftTile.z) : null;   // playtesting aid
+function maybeSpawnGift() {
+  if (mini || giftTile || bossActive() || picking) return;
+  const due = MINI_FORCE ? playTime > 2 : playTime - lastMiniAt > 75 && Math.random() < 0.04;
+  if (!due) return;
+  const cands = reachableTiles(5).filter(([t, d]) => d >= 2 && t.type === 'plain' && !t.item && !(beacon && beacon.tile === t));
+  if (!cands.length) return;
+  const [t] = cands[Math.random() * cands.length | 0];
+  t.type = 'gift'; t.giftMesh = makeGift(); t.g.add(t.giftMesh); giftTile = t;
+  tip('gift', '🎁 A gift! Hop onto it for a quick mini-game.');
+}
+// A copy of your blob, dressed in your outfit, for the mini-games.
+function miniBlob() {
+  const g = new THREE.Group(), rig = new THREE.Group(); g.add(rig);
+  const body = new THREE.Mesh(player.body.geometry, player.body.material); body.position.y = 0.36; body.castShadow = true; rig.add(body);
+  for (const sd of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 10), new THREE.MeshBasicMaterial({ color: 0x1b1240 })); e.position.set(0.13 * sd, 0.45, 0.3); e.scale.z = 0.6; rig.add(e); }
+  for (const slot of ['head', 'face', 'body', 'back']) { const id = wardrobe.equip[slot]; if (id && ITEM[id]) rig.add(buildItem(id)); }
+  g.userData.rig = rig;
+  return g;
+}
+function startMinigame(tile) {
+  const kinds = Object.keys(MINIGAMES);
+  const kind = MINI_FORCE && MINIGAMES[MINI_FORCE] ? MINI_FORCE : kinds[Math.random() * kinds.length | 0];
+  const root = new THREE.Group(); root.position.copy(MINI_AT); scene.add(root);
+  const light = new THREE.DirectionalLight(0xfff0d8, 2.2); light.position.set(6, 14, -4); light.target.position.set(0, 0, 8); root.add(light, light.target);
+  mini = { kind, root, tile, done: false, ...MINIGAMES[kind](root) };
+  buffer = ''; clearChoices();
+  document.body.classList.add('mini'); $('#hud').classList.add('hidden');
+  sfx.zone();
+}
+function endMinigame(points, title, sub = '') {
+  if (!mini || mini.done) return;
+  mini.done = true;
+  const pts = Math.round(points * multiplier() * paceBonus());
+  score += pts; R.minis = (R.minis || 0) + 1; questEvent('mini');
+  $('#miniHud').innerHTML = `<div class="mt">${title}</div><div class="mw">+${pts.toLocaleString()}</div><div class="mh">${sub}</div>`;
+  sfx.defeat();
+  setTimeout(() => {
+    scene.remove(mini.root);
+    const t = mini.tile;
+    if (t && t.giftMesh) { t.g.remove(t.giftMesh); t.giftMesh = null; t.type = 'plain'; }
+    mini = null; giftTile = null; lastMiniAt = playTime;
+    document.body.classList.remove('mini'); $('#hud').classList.remove('hidden'); $('#miniHud').innerHTML = '';
+    if (state === 'play') { assignWords(); player.fuseMax = computeFuse(); player.fuse = player.fuseMax; player.invuln = 1.5; hud(); banner(title, '+' + pts.toLocaleString()); }
+  }, 2200);
+}
+function miniWordHTML(word, typed) {
+  return `<span class="d">${typed}</span><span class="n">${word[typed.length] || ''}</span>${word.slice(typed.length + 1)}`;
+}
+
+/* ---------- Bowling: you are the ball ---------- */
+MINIGAMES.bowling = root => {
+  const laneW = 2.2, laneL = 18, pinZ = 15;
+  const wood = new THREE.MeshStandardMaterial({ color: 0xd9a86a, roughness: .5 });
+  const lane = new THREE.Mesh(new THREE.BoxGeometry(laneW, 0.2, laneL + 2), wood); lane.position.set(0, -0.1, laneL / 2 - 1); root.add(lane);
+  for (let i = 0; i < 9; i++) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.01, laneL + 2), new THREE.MeshBasicMaterial({ color: 0xc0915a })); st.position.set(-laneW / 2 + (i + 1) * laneW / 10, 0.005, laneL / 2 - 1); root.add(st); }
+  for (const sd of [-1, 1]) {
+    const gut = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, laneL + 2, 10, 1, true, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x55556a, side: THREE.DoubleSide }));
+    gut.rotation.set(Math.PI / 2, 0, Math.PI); gut.position.set(sd * (laneW / 2 + 0.22), 0.05, laneL / 2 - 1); root.add(gut);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.6, laneL + 2), new THREE.MeshStandardMaterial({ color: 0x3b2d5c })); wall.position.set(sd * (laneW / 2 + 0.55), 0.2, laneL / 2 - 1); root.add(wall);
+  }
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(laneW + 1.3, 2.4, 0.3), new THREE.MeshStandardMaterial({ color: 0x2a1f48 })); backWall.position.set(0, 1, laneL + 0.2); root.add(backWall);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 60), new THREE.MeshStandardMaterial({ color: 0x1c1436, roughness: .9 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.25, laneL / 2); root.add(floor);
+  for (const sd of [-1, 1]) for (const [y, col] of [[0.52, 0xff5ad1], [0.1, 0x5ce1ff]]) {   // neon strips along the walls
+    const n = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, laneL + 2), new THREE.MeshBasicMaterial({ color: col }));
+    n.position.set(sd * (laneW / 2 + 0.47), y, laneL / 2 - 1); root.add(n);
+  }
+  for (let i = 0; i < 4; i++) {   // neighbouring lanes, for an alley feel
+    const sd = i < 2 ? -1 : 1, off = (i % 2 + 1) * 3.4 * sd;
+    const l2 = new THREE.Mesh(new THREE.BoxGeometry(laneW, 0.2, laneL + 2), wood); l2.position.set(off, -0.1, laneL / 2 - 1); root.add(l2);
+  }
+  for (let i = 0; i < 5; i++) { const dot = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 3), new THREE.MeshBasicMaterial({ color: 0x8a5cff })); dot.rotation.x = -Math.PI / 2; dot.position.set((i - 2) * 0.3, 0.02, 4.5 + Math.abs(i - 2) * 0.35); root.add(dot); }
+
+  const pinGeo = new THREE.CylinderGeometry(0.07, 0.11, 0.55, 12); pinGeo.translate(0, 0.275, 0);
+  const pinHead = new THREE.SphereGeometry(0.085, 12, 10);
+  const pinMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .25 }), stripe = new THREE.MeshStandardMaterial({ color: 0xe0314f });
+  const pins = [];
+  for (let row = 0; row < 4; row++) for (let j = 0; j <= row; j++) {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(pinGeo, pinMat));
+    const h = new THREE.Mesh(pinHead, pinMat); h.position.y = 0.62; g.add(h);
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.083, 0.088, 0.05, 12), stripe); st.position.y = 0.47; g.add(st);
+    g.position.set((j - row / 2) * 0.6, 0, pinZ + row * 0.52); root.add(g);
+    pins.push({ g, vel: new THREE.Vector3(), down: false, gone: false, tilt: 0, axis: new THREE.Vector3(1, 0, 0) });
+  }
+  const blob = miniBlob(); root.add(blob);
+  // the aim: a glowing guide line showing exactly where the roll will go
+  const arrow = new THREE.Group(); root.add(arrow);
+  const guide = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 9), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .55, depthWrite: false }));
+  guide.rotation.x = -Math.PI / 2; guide.position.set(0, 0.03, 5.2); arrow.add(guide);
+  const tipM = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 3), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
+  tipM.rotation.x = Math.PI / 2; tipM.position.set(0, 0.05, 9.8); arrow.add(tipM);
+
+  const hudEl = $('#miniHud');
+  let roll = 1, phase = 'aim', t = 0, word = '', typed = '', typeStart = 0, aim = 0, settle = 0, firstDown = 0;
+  const ball = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), gutter: false };
+  function newRoll() {
+    phase = 'aim'; typed = ''; typeStart = 0; t = rand(0, 3);
+    word = wordFor({ q: Math.random() * 1e6 | 0, r: roll * 7 + (Math.random() * 1e3 | 0) }, clamp(tierFor(false), 0, 1));
+    ball.pos.set(0, 0, 0.6); ball.vel.set(0, 0, 0); ball.gutter = false;
+    blob.position.copy(ball.pos); blob.rotation.set(0, 0, 0); blob.userData.rig.rotation.set(0, 0, 0);
+    render();
+  }
+  function render() {
+    if (phase === 'aim') hudEl.innerHTML = `<div class="mt">🎳 BOWLING · ROLL ${roll} of 2</div><div class="mw">${miniWordHTML(word, typed)}</div><div class="mh">finish the word when the arrow points at the pins</div>`;
+  }
+  function knock(p, from, power) {
+    if (p.down) return;
+    p.down = true;
+    const dir = p.g.position.clone().sub(from).setY(0).normalize();
+    p.vel.copy(dir.multiplyScalar(power));
+    p.axis.set(dir.z, 0, -dir.x).normalize();
+    tone(rand(500, 800), 0.08, 'square', 0.05, 0.5); burst(p.g.getWorldPosition(new THREE.Vector3()).setY(0.5), 0xffffff, 4, 2, 1);
+  }
+  function update(dt) {
+    t += dt;
+    if (phase === 'aim') {
+      aim = Math.sin(t * 2.3);   // sweeps left/right
+      ball.pos.x = aim * 0.8;
+      blob.position.x += (ball.pos.x - blob.position.x) * Math.min(1, dt * 10);
+      arrow.position.set(blob.position.x, 0, blob.position.z); arrow.rotation.y = aim * 0.045; arrow.visible = true;
+      guide.material.opacity = 0.35 + 0.35 * (1 - Math.abs(aim));   // brightest when it's lined up
+      blob.userData.rig.position.y = Math.abs(Math.sin(clock * 5)) * 0.05;
+    } else arrow.visible = false;
+    if (phase === 'roll') {
+      ball.pos.addScaledVector(ball.vel, dt);
+      if (!ball.gutter && Math.abs(ball.pos.x) > laneW / 2 - 0.15) { ball.gutter = true; ball.pos.x = Math.sign(ball.pos.x) * (laneW / 2 + 0.22); ball.vel.x = 0; tone(120, 0.4, 'sine', 0.08, 0.6); }
+      blob.position.copy(ball.pos).setY(ball.gutter ? -0.12 : 0);
+      blob.userData.rig.rotation.x += ball.vel.length() * dt / 0.36;   // rolling!
+      if (!ball.gutter) for (const p of pins) {
+        if (!p.down && p.g.position.distanceTo(ball.pos.clone().setY(0)) < 0.44) {
+          knock(p, ball.pos, ball.vel.length() * 0.55 + 2);
+          ball.vel.x += (ball.pos.x - p.g.position.x) * 1.4; ball.vel.multiplyScalar(0.94);
+        }
+      }
+      if (ball.pos.z > laneL + 0.5 || ball.vel.length() < 0.5) { phase = 'settle'; settle = 1.6; }
+    }
+    // pins: fall over, slide, knock their neighbours
+    for (const p of pins) {
+      if (!p.down || p.gone) continue;
+      p.tilt = Math.min(Math.PI / 2, p.tilt + dt * 7);
+      p.g.quaternion.setFromAxisAngle(p.axis, p.tilt);
+      p.g.position.addScaledVector(p.vel, dt); p.vel.multiplyScalar(Math.exp(-dt * 2.2));
+      const sp = p.vel.length();
+      if (sp > 0.8) for (const o of pins) if (!o.down && o.g.position.distanceTo(p.g.position) < 0.37) knock(o, p.g.position, sp * 0.62);
+      if (p.g.position.z > laneL + 0.6 || Math.abs(p.g.position.x) > laneW / 2 + 0.6) { p.g.position.y -= dt * 4; }
+    }
+    if (phase === 'settle') {
+      settle -= dt;
+      if (settle <= 0) {
+        const down = pins.filter(p => p.down).length;
+        if (roll === 1) {
+          firstDown = down;
+          if (down === 10) return finish();
+          for (const p of pins) if (p.down) { p.gone = true; p.g.visible = false; }
+          hudEl.innerHTML = `<div class="mt">${down} PIN${down === 1 ? '' : 'S'}!</div><div class="mh">one more roll</div>`;
+          roll = 2; phase = 'pause'; setTimeout(newRoll, 1300);
+        } else finish();
+      }
+    }
+    // camera: behind the blob, then chase the roll toward the pins
+    const cz = phase === 'roll' || phase === 'settle' ? Math.min(ball.pos.z - 3.2, pinZ - 4.5) : -3.0;
+    miniCam.position.lerp(tmp.set(MINI_AT.x + blob.position.x * 0.3, MINI_AT.y + 2.8, MINI_AT.z + cz), 1 - Math.exp(-dt * 4));
+    miniCam.lookAt(MINI_AT.x, MINI_AT.y + 0.4, MINI_AT.z + Math.max(cz + 7, 6));
+  }
+  function finish() {
+    const down = pins.filter(p => p.down).length;
+    if (roll === 1 && down === 10) return endMinigame(3000, '🎳 STRIKE!', 'all ten on the first roll');
+    if (down === 10) return endMinigame(1800, '🎳 SPARE!', `${firstDown} then ${10 - firstDown}`);
+    if (!down) return endMinigame(150, '🎳 GUTTER BALL!', 'better luck next time');
+    endMinigame(down * 120, `🎳 ${down} PIN${down === 1 ? '' : 'S'}`, down >= 7 ? 'nice bowling!' : 'not bad!');
+  }
+  function key(ch) {
+    if (phase !== 'aim') return;
+    if (word[typed.length] !== ch) { sfx.err(); return; }
+    if (!typed) typeStart = clock;
+    typed += ch; sfx.key(typed.length - 1); correct++;
+    if (typed === word) {
+      const cps = word.length / Math.max(0.2, clock - typeStart);
+      const power = 7 + clamp(cps, 0.5, 9) * 0.9;
+      const ang = aim * 0.045;   // off-centre throws drift further out: line it up!
+      ball.vel.set(Math.sin(ang) * power, 0, Math.cos(ang) * power);
+      phase = 'roll'; hudEl.innerHTML = `<div class="mt">🎳 ROLLING…</div>`;
+      tone(90, 0.8, 'sawtooth', 0.04, 0.6);
+    }
+    render();
+  }
+  function back() { if (phase === 'aim' && typed) { typed = typed.slice(0, -1); render(); } }
+  newRoll();
+  miniCam.position.set(MINI_AT.x, MINI_AT.y + 2.8, MINI_AT.z - 3.0); miniCam.lookAt(MINI_AT.x, MINI_AT.y + 0.4, MINI_AT.z + 6);   // start right behind the blob
+  return { update, key, back };
+};
+
+/* ================================================================
    AREA CLEARED — boxed in with nowhere left to hop? That's an
    accomplishment: a bonus, then you're whisked to fresh ground and
    set down on a resting stone to catch your breath.
@@ -2689,6 +2914,8 @@ function land() {
   if (wasDrop) return;
   if (t.item) collect(t);
   if (t.type === 'lore' && t.loreIdx != null && !t.read) { t.read = true; readLore(t); }
+  if (t.type === 'gift' && !mini) { startMinigame(t); return; }
+  maybeSpawnGift();
   const [sq, sr] = currentSpire();
   if (t.q === sq && t.r === sr) reachSpire();
   if (powers.magnet) for (const [dq, dr] of DIRS) { const n = tiles.get(key(t.q + dq, t.r + dr)); if (n && n.item && n.state === 'solid') collect(n); }
@@ -2822,6 +3049,8 @@ function startGame() {
   curTier = 0; shownStreak = -1;
   runKills = 0; runFlawless = 0; runMaxTier = 0; showcase = false;
   clearCompanions(); loreLive.clear();
+  if (mini) { scene.remove(mini.root); mini = null; document.body.classList.remove('mini'); $('#miniHud').innerHTML = ''; }
+  giftTile = null; lastMiniAt = 0;
   powers = {}; wardCharges = 0; picking = null; document.body.classList.remove('picking'); renderPicker();
   R = { regions: [], spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
   // Every run starts slow (~16 WPM, gentle mode nearly on) and only speeds up as the player proves faster.
@@ -2952,6 +3181,12 @@ addEventListener('keydown', e => {
     }
     return;
   }
+  if (mini) {
+    e.preventDefault();
+    if (e.key === 'Backspace') mini.back?.();
+    else if (/^[a-zA-Z]$/.test(e.key) && !mini.done) mini.key(e.key.toLowerCase());
+    return;
+  }
   if (picking) {
     e.preventDefault();
     if (e.key === 'Backspace') { picking.buf = picking.buf.slice(0, -1); renderPicker(); }
@@ -3005,6 +3240,7 @@ addEventListener('keydown', e => {
 const tmp = new THREE.Vector3();
 function update(dt) {
   clock += dt;
+  if (mini) { mini.update(dt); updateParts(dt); return; }   // the island waits while you play
   const playing = state === 'play' && !picking;
   if (playing) {
     playTime += dt;
@@ -3253,7 +3489,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   update(dt);
-  renderer.render(scene, camera);
+  renderer.render(scene, mini ? miniCam : camera);
 }
 resetWorld();
 showTitle();
