@@ -2279,7 +2279,18 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') { buffer = ''; renderLabels(); return; }
   if (e.key === ' ') {   // a little hop for fun; no gameplay effect
     e.preventDefault();
-    if (!player.hop && !player.falling && !player.jump) { player.jump = 0.0001; R.spaceHops++; tone(330, 0.12, 'sine', 0.06, 1.8); }
+    if (!player.hop && !player.falling && !player.jump) {
+      player.jump = 0.0001; R.spaceHops++; tone(330, 0.12, 'sine', 0.06, 1.8);
+      // easter egg: hopping on a resting stone refills its rest, three times per stone
+      const t = player.tile;
+      if (t && t.type === 'stone' && (t.stoneHops || 0) < 3) {
+        t.stoneHops = (t.stoneHops || 0) + 1; player.rest = 8;
+        const P = player.g.position;
+        burst(P.clone().setY(P.y + 0.3), 0x8fe8ff, 14, 2.5, 2);
+        popup(t.stoneHops < 3 ? '◈ rested!' : '◈ the stone is tired', P.clone().setY(P.y + 1.6), 'time');
+        [0, 4, 7].forEach((n, i) => tone(660 * 2 ** ((n + t.stoneHops * 2) / 12), 0.15, 'sine', 0.05, 0, 0.05 + i * 0.05));
+      }
+    }
     return;
   }
   if (e.key === 'Backspace') { e.preventDefault(); buffer = buffer.slice(0, -1); renderLabels(); return; }
