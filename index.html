@@ -48,6 +48,9 @@
   .lbl.bridge::before { content: '≡ '; color: #d9a66b; }
   .lbl.wind { border-style: dashed; border-color: #8fa6ff; } .lbl.wind::before { content: '» '; color: #8fa6ff; }
   .lbl.err { animation: shake .28s; }
+  .lbl.road { border-color: #f4c24f; box-shadow: 0 0 12px rgba(244, 194, 79, .45); }
+  .lbl.spire { border-color: #c9a7ff; background: rgba(60, 30, 110, .92); box-shadow: 0 0 22px rgba(180, 140, 255, .9); --s: 1.12; }
+  .lbl.spire::before { content: '🗼 '; }
   .lbl.fogged { filter: blur(2.6px); opacity: .8; }
   .lbl.zap { border-color: #9dfcff; box-shadow: 0 0 16px rgba(157, 252, 255, .65); }
   .lbl.zap::after { content: ' ⚡'; color: #fff36b; }
@@ -567,7 +570,8 @@ function createTile(q, r, type = 'plain', opts = {}) {
   const g = new THREE.Group();
   let topMat;
   {
-    const col = type === 'stone' ? new THREE.Color(0xa9aec6).offsetHSL(0, 0, trand(-0.03, 0.03)) : biomeColor(x, z);
+    const col = type === 'stone' ? new THREE.Color(0xa9aec6).offsetHSL(0, 0, trand(-0.03, 0.03))
+      : type === 'road' ? new THREE.Color(0xf4c24f).offsetHSL(0, 0, trand(-0.04, 0.03)) : biomeColor(x, z);
     topMat = new THREE.MeshStandardMaterial({ color: col, flatShading: true, roughness: type === 'stone' ? .6 : .85 });
     const top = new THREE.Mesh(topGeo, topMat); top.receiveShadow = true; top.castShadow = true;
     const base = new THREE.Mesh(baseGeos[trng() * 4 | 0], rockMats[trng() * 4 | 0]); base.castShadow = true; base.receiveShadow = true;
@@ -690,13 +694,25 @@ function planSpires() {
     const p = hx(...spires[i]), d = SPIRE_HEXES * SQ3 * GAP;
     spires.push(worldToHex(p.x + Math.cos(ang) * d, p.z + Math.sin(ang) * d));
   }
+  // The golden road: every leg is paved, Spire to Spire, so there's always a way through.
+  roadSet = new Set();
+  for (let i = 0; i + 1 < spires.length; i++) {
+    const [aq, ar] = spires[i], [bq, br] = spires[i + 1], n = hdist(aq, ar, bq, br);
+    for (let k = 0; k <= n; k++) {
+      const f = n ? k / n : 0;
+      const [q, r] = hexRound(aq + (bq - aq) * f + 1e-6, ar + (br - ar) * f + 1e-6);
+      roadSet.add(key(q, r));
+    }
+  }
 }
+let roadSet = new Set();
+const onRoad = (q, r) => roadSet.has(key(q, r));
 const nearSpire = (q, r) => spires.some(([sq, sr]) => hdist(q, r, sq, sr) <= 2);
 const currentSpire = () => spires[spireLeg + 1];
 
 // Is there ground here on today's island? (mirrors ensureWorld, without building anything)
 function landAt(q, r) {
-  if (hdist(q, r, 0, 0) <= 2 || nearSpire(q, r)) return true;
+  if (hdist(q, r, 0, 0) <= 2 || nearSpire(q, r) || onRoad(q, r)) return true;
   const { x, z } = hx(q, r);
   if (chasmKind(x, z)) return false;
   return mulberry32(tileSeed(q, r))() >= holeChance(q, r);
@@ -820,9 +836,9 @@ function ensureWorld(cq, cr, safe = false) {
       generated.add(k);
       trng = mulberry32(tileSeed(q, r));
       const d = hdist(q, r, cq, cr);
-      const atSpire = nearSpire(q, r);
-      const isSafe = (safe && d <= 2) || atSpire;   // the start and every Spire stand on solid ground
-      let type = 'plain';
+      const atSpire = nearSpire(q, r), road = onRoad(q, r);
+      const isSafe = (safe && d <= 2) || atSpire || road;   // the start, every Spire and the road are solid ground
+      let type = road ? 'road' : 'plain';
       if (!isSafe) {
         const { x, z } = hx(q, r);
         if (chasmKind(x, z)) continue;
@@ -837,7 +853,7 @@ function ensureWorld(cq, cr, safe = false) {
         else if (roll < 0.133) type = 'lore';
       }
       const spireHex = atSpire && spires.some(([sq, sr]) => sq === q && sr === r);
-      createTile(q, r, type, { flat: (isSafe && d === 0) || spireHex, bare: (isSafe && d === 0) || spireHex });
+      createTile(q, r, spireHex ? 'road' : type, { flat: (isSafe && d === 0) || spireHex || road, bare: (isSafe && d === 0) || spireHex || road });
     }
   }
   trng = Math.random;
@@ -2115,9 +2131,9 @@ function clearChoices() {
   choices = [];
 }
 let towardTile = null;
-function pickToward() {   // which neighbour brings you nearest the Spire (only if it actually gets you closer)
+function pickToward() {   // retired: the golden road shows the way now
   towardTile = null;
-  if (!spireTower || bossActive()) return;
+  return;
   const [sq, sr] = currentSpire(), here = hdist(player.q, player.r, sq, sr);
   let best = here;
   for (const t of choices) { const d = hdist(t.q, t.r, sq, sr); if (d < best) { best = d; towardTile = t; } }
@@ -2129,7 +2145,7 @@ function assignWords() {
     const [dq, dr] = DIRS[i];
     const t = tiles.get(key(player.q + dq, player.r + dr));
     if (!t || t.state !== 'solid') continue;
-    const special = t.type !== 'plain' || !!shadeAt(t.q, t.r);
+    const special = (t.type !== 'plain' && t.type !== 'road') || !!shadeAt(t.q, t.r);
     // headwind: keep going straight and the word ahead gets longer
     const windy = i === lastDir && sameDir >= 2;
     if (homeRow && !t.word) t.word = homeWord(t, new Set(DIRS.map(([a, b]) => tiles.get(key(player.q + a, player.r + b))?.word?.[0]).filter(Boolean)));
@@ -2137,7 +2153,8 @@ function assignWords() {
     if (!t.word) t.word = wordFor(t, clamp(tierFor(special) + (windy ? (sameDir >= 4 ? 2 : 1) : 0), 0, 2));   // chosen once, kept forever
     t.shown = t.word;
     const el = document.createElement('div');
-    el.className = 'lbl ' + (t.type !== 'plain' ? t.type : '') + (windy ? ' wind' : '');
+    const isSpire = spireTower && t.q === currentSpire()[0] && t.r === currentSpire()[1];
+    el.className = 'lbl ' + (t.type !== 'plain' ? t.type : '') + (windy ? ' wind' : '') + (isSpire ? ' spire' : '');
     labelsEl.appendChild(el);
     t.label = el;
     choices.push(t);
@@ -3910,8 +3927,8 @@ function startGame() {
   regionIdx = -1; regionCand = -1; trackRegion(player.tile, true);
   player.fuseMax = computeFuse() + 1.5; player.fuse = player.fuseMax;
   hud();
-  banner('GO!', 'follow the purple 🗼 words to the Spire');
-  setTimeout(() => tip('spiregoal', '🗼 Purple words lead to the Spire. Reach it for a big bonus and a power!'), 2500);
+  banner('GO!', 'follow the golden road to the Spire 🗼');
+  setTimeout(() => tip('road', '🟡 Gold-edged words are on the golden road. It leads to the Spire!'), 2500);
 }
 
 function gameOver() {
@@ -4050,7 +4067,7 @@ function showTitle() {
   collectionOpen = false;
   $('#panel').innerHTML = `
     <div class="title">HEXTYPER</div>
-    <div class="tag">Type a word to hop. Race to the Spire 🗼</div>
+    <div class="tag">Type a word to hop. Follow the golden road 🗼</div>
     <div class="cta">▶ Start <small>Enter</small></div>
     <div>${homeRowChip()} <span id="collBtn" class="chip">🎒 Collection</span></div>
     ${titleBoard()}
