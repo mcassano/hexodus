@@ -1554,8 +1554,23 @@ scene.add(motes);
 /* ================================================================
    AUDIO
    ================================================================ */
-let actx = null;
-function ac() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); return actx; }
+let actx = null, master = null;
+// All sound goes through one master gain and a compressor, so overlapping effects never clip.
+function ac() {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = actx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.2;
+    master = actx.createGain(); master.gain.value = 1.6;
+    master.connect(comp).connect(actx.destination);
+  }
+  if (actx.state !== 'running') actx.resume().catch(() => {});   // 'suspended' (Chrome) or 'interrupted' (Safari)
+  return actx;
+}
+// Wake audio on any key or click, and again whenever the tab comes back.
+for (const ev of ['keydown', 'pointerdown', 'touchstart']) addEventListener(ev, () => ac(), { capture: true, passive: true });
+addEventListener('focus', () => { if (actx) ac(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && actx) ac(); });
 function tone(freq, dur, type = 'sine', vol = 0.1, slide = 0, delay = 0) {
   if (!actx) return;
   const a = actx, t0 = a.currentTime + delay;
@@ -1564,7 +1579,7 @@ function tone(freq, dur, type = 'sine', vol = 0.1, slide = 0, delay = 0) {
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t0 + dur);
   g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(a.destination); o.start(t0); o.stop(t0 + dur + 0.05);
+  o.connect(g).connect(master); o.start(t0); o.stop(t0 + dur + 0.05);
 }
 const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 const sfx = {
