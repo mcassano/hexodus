@@ -182,10 +182,9 @@ async function api(req, res, url) {
       if (e.code === '23505') return send(res, 409, { error: 'run already posted' });
       throw e;
     }
-    const [rankToday, rankAll, rankClass, top] = await Promise.all([
-      rank(run.score, 'today', null, tok.date), rank(run.score, 'all', null), rank(run.score, 'today', cls, tok.date),
-      board('today', null, tok.date)]);
-    return send(res, 200, { id: runId, rankToday, rankAll, rankClass, cls, date: tok.date, rows: top.rows, count: top.count });
+    const [rankAll, rankClass, top, todays] = await Promise.all([
+      rank(run.score, 'all', null), rank(run.score, 'all', cls), board('all', null), board('today', null, tok.date)]);
+    return send(res, 200, { id: runId, rankAll, rankClass, cls, rows: top.rows, count: top.count, today: todays.count });
   }
   return send(res, 404, { error: 'not found' });
 }

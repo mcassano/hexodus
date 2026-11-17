@@ -447,8 +447,8 @@ heartGeo.center();
 const heartMat = new THREE.MeshStandardMaterial({ color: 0xff4d6d, emissive: 0xff1744, emissiveIntensity: .6, roughness: .3 });
 
 const PAL = [0x8ee35c, 0x4fd6a8, 0xf4d37b, 0xf59fc8, 0xb7a6ff, 0xe9f3ff].map(c => new THREE.Color(c));
-/* Daily Island: every tile is generated from hash(worldSeed, q, r), so the
-   island is identical for everyone that day, whichever way they walk. */
+/* Seeded world: every tile is generated from hash(worldSeed, q, r) (a fresh seed each run), so the
+   island stays consistent whichever way you walk. */
 let worldSeed = (Math.random() * 2 ** 32) >>> 0;
 function mulberry32(a) {
   return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -871,7 +871,7 @@ const ITEMS = [
   { slot: 'body', id: 'tutu', name: 'Tutu', why: 'Reached BLAZING', test: r => r.maxTier >= 4 },
   { slot: 'body', id: 'holiday', name: 'Holiday Sweater', why: 'Hopped 2,000 times in total', life: true, test: (r, L) => L.hops >= 2000 },
   { slot: 'body', id: 'sash', name: 'Scout Sash', why: "Finished all of a day's quests", life: true, test: (r, L) => (L.questDays || 0) >= 1 },
-  { slot: 'body', id: 'medal', name: 'Gold Medal', why: "Topped today's board", test: r => r.top1 },
+  { slot: 'body', id: 'medal', name: 'Gold Medal', why: 'Made the all-time top 3', test: r => r.top1 },
 
   { slot: 'back', id: 'backpack', name: 'Backpack', why: 'Reached zone 3', test: r => r.zone >= 3 },
   { slot: 'back', id: 'map', name: "Explorer's Map", why: 'Visited 4 regions in one run', test: r => r.regions.length >= 4 },
@@ -2250,9 +2250,9 @@ function checkZone() {
 }
 
 /* ================================================================
-   LEADERBOARD — Daily Island, arcade initials
+   LEADERBOARD — all-time top scores, arcade initials
    ================================================================ */
-const NET = { daily: false, board: false, date: null, token: null, top: null, nextSeed: null };
+const NET = { daily: false, board: false, date: null, token: null };
 const CLASS_LABEL = { sprout: '🌱 SPROUTS', runner: '🏃 RUNNERS', blaze: '🔥 BLAZERS', comet: '☄️ COMETS' };
 let runLog = { path: [], keys: [] }, lastKeyMs = 0;
 let post = null;   // game-over posting: { stage: 'initials' | 'posting' | 'done', letters, stats, result, error }
@@ -2265,16 +2265,15 @@ async function api(path, body) {
 async function loadDaily() {
   try {
     const d = await api('/api/daily');
-    NET.daily = true; NET.board = !!d.board; NET.date = d.date; worldSeed = d.seed >>> 0;
+    NET.daily = true; NET.board = !!d.board; NET.date = d.date;   // the date is for quests; every run gets its own random island
     if (NET.board) await loadBoard();
   } catch (e) { NET.daily = NET.board = false; }
 }
-// Today's board for the welcome screen; on a quiet day, fall back to the all-time board.
+// All-time top scores for the welcome screen, plus how many runs were played today.
 async function loadBoard() {
   try {
-    let b = await api('/api/board?scope=today'); b.scope = 'today';
-    if (!b.rows.length) { const all = await api('/api/board?scope=all'); if (all.rows.length) { b = all; b.scope = 'all'; } }
-    NET.boardData = b;
+    const [all, today] = await Promise.all([api('/api/board?scope=all'), api('/api/board?scope=today')]);
+    NET.boardData = { rows: all.rows, count: all.count, today: today.count };
   } catch (e) {}
 }
 function boardRows(rows, meId, limit = 10) {
@@ -2283,11 +2282,11 @@ function boardRows(rows, meId, limit = 10) {
     `<span class="sc">${x.score.toLocaleString()}</span><span class="wpm">${x.peak_wpm} WPM</span></div>`).join('');
 }
 function titleBoard() {
-  if (!NET.daily) return '';
+  if (!NET.board) return '';
   const b = NET.boardData;
-  const head = `<div class="sub" style="margin:18px 0 4px">TODAY'S ISLAND · ${fmtDate(NET.date)}</div>`;
-  if (!b || !b.rows.length) return head + `<div class="sub" style="margin:8px 0 2px;color:#e8e2ff">No runs yet today. Be the first on the board!</div>`;
-  const label = b.scope === 'today' ? `${b.count} RUN${b.count === 1 ? '' : 'S'} TODAY` : 'ALL-TIME TOP · NONE YET TODAY';
+  const head = `<div class="sub" style="margin:18px 0 4px">TOP SCORES</div>`;
+  if (!b || !b.rows.length) return head + `<div class="sub" style="margin:8px 0 2px;color:#e8e2ff">No scores yet. Be the first on the board!</div>`;
+  const label = `${b.today} RUN${b.today === 1 ? '' : 'S'} TODAY · ${b.count} ALL-TIME`;
   return head + `<div class="board" style="margin:4px 0 2px">${boardRows(b.rows, null, 5)}</div><div class="sub" style="font-size:11px">${label}</div>`;
 }
 const fmtDate = d => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).toUpperCase();
@@ -2313,14 +2312,14 @@ function renderPost() {
 function renderBoard(extra = '') {
   const r = post.result;
   const rows = boardRows(r.rows, r.id);
-  const mine = r.rankToday > r.rows.length ? `<div class="gap">⋯</div><div class="row me"><b>${r.rankToday}</b><span class="ini">${post.letters}</span>` +
+  const mine = r.rankAll > r.rows.length ? `<div class="gap">⋯</div><div class="row me"><b>${r.rankAll}</b><span class="ini">${post.letters}</span>` +
     `<span>${HEAD_ICON[post.stats.hat] || ''}</span><span class="sc">${post.stats.score.toLocaleString()}</span><span class="wpm">${post.stats.peakWpm} WPM</span></div>` : '';
   $('#panel').innerHTML = `
-    <div class="title" style="font-size:40px">TODAY'S ISLAND</div>
-    <div class="sub" style="margin:4px 0 8px">${fmtDate(r.date)}</div>
+    <div class="title" style="font-size:40px">TOP SCORES</div>
+    <div class="sub" style="margin:4px 0 8px">${r.today} RUN${r.today === 1 ? '' : 'S'} TODAY</div>
     <div class="board">${rows}${mine}</div>
     ${extra}
-    <div class="ranks">ALL-TIME <b>#${r.rankAll}</b> · ${CLASS_LABEL[r.cls]} TODAY <b>#${r.rankClass}</b></div>
+    <div class="ranks">YOU'RE <b>#${r.rankAll}</b> ALL-TIME · <b>#${r.rankClass}</b> AMONG ${CLASS_LABEL[r.cls]}</div>
     <div class="cta">Press Enter to run again</div>
     <div class="hatline" id="hatline">${wardrobeHTML()}</div>`;
 }
@@ -2330,11 +2329,11 @@ async function submitRun() {
   safeSet('hextyper-initials', p.letters);
   try {
     p.result = await api('/api/submit', { token: NET.token, initials: p.letters, ...p.stats });
-    NET.token = null; NET.boardData = { rows: p.result.rows, count: p.result.count, scope: 'today' };
+    NET.token = null; NET.boardData = { rows: p.result.rows, count: p.result.count, today: p.result.today };
     let medal = '';
-    if (p.result.rankToday === 1 && !wardrobe.unlocked.includes('medal')) {
+    if (p.result.rankAll <= 3 && !wardrobe.unlocked.includes('medal')) {
       wardrobe.unlocked.push('medal'); wardrobe.equip.body = 'medal'; saveWardrobe(); applyOutfit();
-      medal = `<div class="newhat">✨ NEW ITEM! <b>Gold Medal</b><br><span style="font-size:13px">Topped today's board</span></div>`;
+      medal = `<div class="newhat">✨ NEW ITEM! <b>Gold Medal</b><br><span style="font-size:13px">Made the all-time top 3</span></div>`;
     }
     if (post === p) { p.stage = 'done'; renderBoard(medal); }
   } catch (e) {
@@ -2735,12 +2734,11 @@ function startGame() {
   // Never seed from the last run: a parent's fast run must not make a kid's first hops fast.
   pace = 1.3; peakPace = pace; paceWords = 0;
   document.body.classList.remove('slow');
-  if (NET.nextSeed != null) { worldSeed = NET.nextSeed; NET.nextSeed = null; }   // a new day began
+  worldSeed = (Math.random() * 2 ** 32) >>> 0;   // a fresh island every run
   resetWorld();
   runLog = { path: [], keys: [] }; lastKeyMs = 0; post = null; NET.token = null;
   if (NET.board) api('/api/start', {}).then(r => {
-    NET.token = r.token;
-    if ((r.seed >>> 0) !== worldSeed) { NET.nextSeed = r.seed >>> 0; NET.date = r.date; }
+    NET.token = r.token; NET.date = r.date;
   }).catch(() => {});
   state = 'play';
   $('#overlay').classList.add('hidden');
@@ -3156,7 +3154,7 @@ function frame(now) {
 }
 resetWorld();
 showTitle();
-loadDaily().then(() => { if (state === 'title') { resetWorld(); showTitle(); } });
+loadDaily().then(() => { if (state === 'title') showTitle(); });
 requestAnimationFrame(frame);
 </script>
 </body>
