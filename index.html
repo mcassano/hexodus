@@ -200,7 +200,14 @@
   #hud { position: fixed; inset: 0; pointer-events: none; transition: opacity .3s; }
   #hud.hidden { opacity: 0; }
   .tl { position: absolute; top: 18px; left: 22px; }
-  .tr { position: absolute; top: 18px; right: 22px; text-align: right; }
+  .tr { position: absolute; top: 58px; right: 22px; text-align: right; }
+  #corner { position: fixed; top: 12px; right: 14px; display: flex; gap: 8px; z-index: 20; }
+  #corner button { width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255,255,255,.18); background: rgba(16,10,38,.7);
+    color: #fff; font-size: 17px; cursor: pointer; padding: 0; position: relative; transition: transform .12s, background .12s; }
+  #corner button:hover { background: rgba(60,40,120,.85); transform: scale(1.08); }
+  #pauseBtn { display: none; } body.playing #pauseBtn { display: block; }
+  #soundBtn.tipped::after { content: attr(data-tip); position: absolute; right: 0; top: 44px; white-space: nowrap; font: 600 12px 'Fredoka';
+    background: rgba(16,10,38,.9); padding: 4px 8px; border-radius: 8px; animation: tipin 1.8s ease forwards; pointer-events: none; }
   .tc { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); text-align: center; }
   .score { font-size: 44px; font-weight: 700; line-height: 1; text-shadow: 0 3px 0 rgba(0,0,0,.35); }
   .sub { font-size: 13px; letter-spacing: .14em; color: var(--muted); font-weight: 600; margin-top: 4px; }
@@ -272,9 +279,9 @@
     <div class="multi"><span id="hearts"></span><span id="combo">×1</span><div class="cbar"><i id="cbar"></i></div></div>
     <div id="streakWrap"><div id="streak">0</div></div>
     <div id="tierName"></div>
-    <div id="pace"></div>
+    <div id="pace" hidden></div>
     <div id="powers"></div>
-    <div id="spireNear"></div>
+    <div id="spireNear" hidden></div>
   </div>
   <div class="tr"><div class="sub" id="zone">ZONE 1</div></div>
   <div id="journey" class="hidden"><div class="jbar"><i id="jfill"></i><b id="jblob"></b><span>🗼</span></div><div class="sub" id="jtext"></div></div>
@@ -283,6 +290,7 @@
 </div>
 <div id="miniLabels"></div>
 <div id="miniHud"></div>
+<div id="corner"><button id="pauseBtn" title="Pause">⏸</button><button id="soundBtn">🎵</button></div>
 <div id="flash"></div>
 <div id="banner"></div>
 <div id="overlay"><div class="panel" id="panel"></div></div>
@@ -1712,6 +1720,9 @@ function ac() {
     comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.2;
     master = actx.createGain(); master.gain.value = 1.6;
     master.connect(comp).connect(actx.destination);
+    sfxBus = actx.createGain(); sfxBus.connect(master);
+    musicBus = actx.createGain(); musicBus.connect(master);
+    applySound();
   }
   if (actx.state !== 'running') actx.resume().catch(() => {});   // 'suspended' (Chrome) or 'interrupted' (Safari)
   return actx;
@@ -1728,7 +1739,75 @@ function tone(freq, dur, type = 'sine', vol = 0.1, slide = 0, delay = 0) {
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq * slide), t0 + dur);
   g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(master); o.start(t0); o.stop(t0 + dur + 0.05);
+  o.connect(g).connect(sfxBus); o.start(t0); o.stop(t0 + dur + 0.05);
+}
+
+/* ---------- Sound mode: 0 music + effects · 1 effects only · 2 muted (remembered) ---------- */
+let sfxBus = null, musicBus = null;
+let soundMode = +(safeGet('hextyper-sound') || 0) % 3;
+const SOUND_ICONS = ['🎵', '🔈', '🔇'], SOUND_TIPS = ['Music and effects', 'Effects only', 'Muted'];
+function applySound() {
+  if (sfxBus) { sfxBus.gain.value = soundMode === 2 ? 0 : 1; musicBus.gain.value = soundMode === 0 ? 0.3 : 0; }
+  const b = $('#soundBtn'); if (b) { b.textContent = SOUND_ICONS[soundMode]; b.title = SOUND_TIPS[soundMode] + ' (click to change)'; }
+}
+function cycleSound() { soundMode = (soundMode + 1) % 3; safeSet('hextyper-sound', String(soundMode)); ac(); applySound(); toastSound(); }
+function toastSound() { const b = $('#soundBtn'); b.dataset.tip = SOUND_TIPS[soundMode]; b.classList.remove('tipped'); void b.offsetWidth; b.classList.add('tipped'); }
+
+/* ---------- MUSIC: a small generated soundtrack that grows with your streak ----------
+   Four chords on a loop. Layers come in as your streak climbs (pad → kick + bass → hats + snare →
+   arpeggio → sparkle lead); a heartbeat takes over when your tile is about to crack; the Warden
+   gets a darker, driving theme and mini-games a bright, quick one. */
+const MUSIC = { step: 0, next: 0 };
+const PROG = { play: [[48, 0], [43, 0], [45, 1], [41, 0]], boss: [[45, 1], [41, 0], [43, 0], [40, 0]], mini: [[48, 0], [41, 0], [43, 0], [48, 0]] };
+const midiHz = m => 440 * 2 ** ((m - 69) / 12);
+function menv(g, t, a, peak, d) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + d); }
+function mPluck(f, t, d, type, v) {
+  const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = f;
+  menv(g, t, 0.005, v, d); o.connect(g).connect(musicBus); o.start(t); o.stop(t + d + 0.05);
+}
+function mPad(f, t, d, v) {
+  for (const det of [-7, 7]) {
+    const o = actx.createOscillator(), g = actx.createGain(), fl = actx.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det; fl.type = 'lowpass'; fl.frequency.value = 850;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.35); g.gain.setValueAtTime(v, t + d * 0.75); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(fl).connect(g).connect(musicBus); o.start(t); o.stop(t + d + 0.05);
+  }
+}
+function mKick(t, v) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+  menv(g, t, 0.003, v, 0.22); o.connect(g).connect(musicBus); o.start(t); o.stop(t + 0.25);
+}
+let noiseBuf = null;
+function mNoise(t, d, v, type, freq) {
+  noiseBuf ??= (() => { const b = actx.createBuffer(1, actx.sampleRate, actx.sampleRate), c = b.getChannelData(0); for (let i = 0; i < c.length; i++) c[i] = Math.random() * 2 - 1; return b; })();
+  const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf; f.type = type; f.frequency.value = freq; menv(g, t, 0.002, v, d);
+  src.connect(f).connect(g).connect(musicBus); src.start(t, Math.random() * 0.5); src.stop(t + d + 0.02);
+}
+function musicStep(n, t, mode, st) {
+  const s = n % 16, bar = Math.floor(n / 16), [root, minor] = PROG[mode][bar % 4];
+  const tones = [0, minor ? 3 : 4, 7];
+  const menu = state !== 'play' || !!picking;
+  const I = menu ? 0 : mode !== 'play' ? 3 : [1, 1, 2, 3, 3, 4, 4][curTier];
+  const danger = !menu && mode === 'play' && player.tile && !player.hop && !player.falling && player.fuseMax > 0 &&
+    player.fuse / player.fuseMax < 0.3 && !(player.tile.type === 'stone' && player.rest > 0);
+  if (s === 0) for (const k of tones) mPad(midiHz(root + 12 + k), t, st * 16, menu ? 0.03 : danger ? 0.018 : 0.04);
+  if (danger) { if (s === 0 || s === 3 || s === 8 || s === 11) mKick(t, s % 8 === 0 ? 0.55 : 0.3); return; }   // heartbeat
+  if (I >= 1 && (s === 0 || s === 8 || (I >= 3 && (s === 4 || s === 12)) || (mode === 'boss' && s % 4 === 0))) mKick(t, 0.45);
+  if (I >= 1 && ([0, 6, 8, 14].includes(s) || (mode !== 'play' && s % 2 === 0))) mPluck(midiHz(root - 12), t, st * 1.8, 'triangle', 0.13);
+  if (I >= 2 && s % 2 === 0) mNoise(t, 0.04, s % 4 === 2 ? 0.035 : 0.02, 'highpass', 7000);
+  if (I >= 2 && (s === 4 || s === 12)) mNoise(t, 0.12, 0.06, 'bandpass', 1800);
+  if (I >= 3 && (I >= 4 || s % 2 === 0)) mPluck(midiHz(root + 24 + tones[(I >= 4 ? n : n >> 1) % 3]), t, st * 0.9, 'triangle', 0.035);
+  if (I >= 4 && [0, 3, 6, 10, 12].includes(s) && Math.random() < 0.7) mPluck(midiHz(root + 36 + [0, 2, 4, 7, 9][Math.random() * 5 | 0]), t, st * 0.6, 'square', 0.014);
+}
+function musicTick() {
+  if (!actx || actx.state !== 'running' || soundMode !== 0 || state === 'paused') { MUSIC.next = 0; return; }
+  const mode = mini ? 'mini' : bossActive() ? 'boss' : 'play';
+  const bpm = mode === 'boss' ? 118 : mode === 'mini' ? 126 : 98 + curTier * 3;
+  const st = 60 / bpm / 4;
+  if (!MUSIC.next || MUSIC.next < actx.currentTime - 0.2) MUSIC.next = actx.currentTime + 0.05;
+  while (MUSIC.next < actx.currentTime + 0.15) { musicStep(MUSIC.step, MUSIC.next, mode, st); MUSIC.next += st; MUSIC.step++; }
 }
 const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 const sfx = {
@@ -2626,7 +2705,7 @@ function updateSpire(dt) {
     const dx = bx - px, dy = by - (py - 20), d = Math.hypot(dx, dy) || 1, R = 150;
     ptr.style.left = (px + dx / d * R) + 'px'; ptr.style.top = (py - 20 + dy / d * R) + 'px';
     ptr.firstChild.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-    ptr.lastChild.textContent = '🗼' + left;
+    ptr.lastChild.textContent = '🗼';
   }
   $('#spireNear').textContent = left <= 1 ? '🗼 the Spire is right here!' : `🗼 ${left} to the Spire`;
 }
@@ -3480,6 +3559,9 @@ function menuGo() {
   else startGame();
 }
 document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } });
+$('#soundBtn').addEventListener('click', e => { e.stopPropagation(); cycleSound(); e.currentTarget.blur(); });
+$('#pauseBtn').addEventListener('click', e => { e.stopPropagation(); pause(); e.currentTarget.blur(); });
+applySound();
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (state !== 'play') {
@@ -3562,6 +3644,8 @@ addEventListener('keydown', e => {
 const tmp = new THREE.Vector3();
 function update(dt) {
   clock += dt;
+  musicTick();
+  document.body.classList.toggle('playing', state === 'play' && !mini);
   if (mini) { mini.update(dt); updateParts(dt); return; }   // the island waits while you play
   if (picking && picking.guard > 0) { picking.guard -= dt; if (picking.guard <= 0) $('#picker')?.classList.remove('guard'); }
   const playing = state === 'play' && !picking;
