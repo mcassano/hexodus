@@ -560,15 +560,15 @@ const player = { g: new THREE.Group(), rig: new THREE.Group(), q: 0, r: 0, tile:
    goes on your blob for the next. ←/→ on the menus to swap.
    ================================================================ */
 const HATS = [
-  { id: 'beanie', name: 'Beanie', why: 'hop 25 times in a run', test: r => r.hops >= 25 },
-  { id: 'party', name: 'Party Hat', why: 'score 1,000', test: r => r.score >= 1000 },
-  { id: 'tophat', name: 'Top Hat', why: 'hop 100 times in a run', test: r => r.hops >= 100 },
-  { id: 'propeller', name: 'Propeller Cap', why: 'break a Warden', test: r => r.kills >= 1 },
-  { id: 'viking', name: 'Viking Helm', why: 'break two Wardens in one run', test: r => r.kills >= 2 },
-  { id: 'crown', name: 'Crown', why: 'beat your best with 5,000+', test: r => r.isBest && r.score >= 5000 },
-  { id: 'halo', name: 'Halo', why: 'break a Warden flawlessly', test: r => r.flawless >= 1 },
-  { id: 'wizard', name: 'Wizard Hat', why: 'reach a 100 WPM pace', test: r => r.peakWpm >= 100 },
-  { id: 'flame', name: 'Crown of Flame', why: 'reach GODLIKE', test: r => r.maxTier >= 6 },
+  { id: 'beanie', name: 'Beanie', why: 'Hopped 25 times in one run', test: r => r.hops >= 25 },
+  { id: 'party', name: 'Party Hat', why: 'Scored 1,000 points', test: r => r.score >= 1000 },
+  { id: 'tophat', name: 'Top Hat', why: 'Hopped 100 times in one run', test: r => r.hops >= 100 },
+  { id: 'propeller', name: 'Propeller Cap', why: 'Broke a Warden', test: r => r.kills >= 1 },
+  { id: 'viking', name: 'Viking Helm', why: 'Broke two Wardens in one run', test: r => r.kills >= 2 },
+  { id: 'crown', name: 'Crown', why: 'Beat your best with 5,000+', test: r => r.isBest && r.score >= 5000 },
+  { id: 'halo', name: 'Halo', why: 'Broke a Warden flawlessly', test: r => r.flawless >= 1 },
+  { id: 'wizard', name: 'Wizard Hat', why: 'Reached a 100 WPM pace', test: r => r.peakWpm >= 100 },
+  { id: 'flame', name: 'Crown of Flame', why: 'Reached GODLIKE', test: r => r.maxTier >= 6 },
 ];
 let hatSave = { unlocked: [], equipped: null };
 try { hatSave = { ...hatSave, ...JSON.parse(safeGet('hextyper-hats') || '{}') }; } catch (e) {}
@@ -674,7 +674,8 @@ function cycleHat(dir) {
 }
 function hatLine() {
   if (!hatSave.unlocked.length) return '';   // hats are a surprise until you earn one
-  return `<kbd>←</kbd> <b>${hatName(hatSave.equipped)}</b> <kbd>→</kbd>`;
+  const h = HATS.find(x => x.id === hatSave.equipped);
+  return `<kbd>←</kbd> <b>${hatName(hatSave.equipped)}</b> <kbd>→</kbd>` + (h ? `<div class="dim">${h.why}</div>` : '');
 }
 {
   player.g.add(player.rig);
@@ -1222,6 +1223,7 @@ function bossDefeat() {
   if (hearts < 5) hearts++;
   slowmo = Math.max(slowmo, 2.5); document.body.classList.add('slow');
   b.dying = 0.001;
+  player.danceT = 2.5;
   wardenLevel++; bossNext = hops + BOSS_EVERY;
   beaconCooldown = 3;
   banner('WARDEN BROKEN', '+' + pts.toLocaleString() + (flawless ? '  ·  FLAWLESS ×2' : '') + '  ·  ♥ +1');
@@ -1513,6 +1515,7 @@ function startHop(t) {
   const nm = multiplier();
   if (nm > prevMult) { popup('COMBO ×' + nm, new THREE.Vector3(t.x, topOf(t) + 2.4, t.z), 'combo'); sfx.combo(nm); bumpCombo(); }
 
+  player.jump = 0;
   player.hop = { from: player.g.position.clone(), t: 0, dur: 0.2, h: 1.1 + curTier * 0.15, flip: curTier >= 5 || (curTier >= 3 && hops % 3 === 0) };
   player.face = Math.atan2(t.x - player.g.position.x, t.z - player.g.position.z);
   player.tile = t; player.q = t.q; player.r = t.r;
@@ -1690,7 +1693,7 @@ function gameOver() {
   if (earned.length) hatSave.equipped = earned[earned.length - 1].id;
   saveHats();
   let hatMsg = '';
-  if (fresh.length) hatMsg = `<div class="newhat">🎩 NEW HAT${fresh.length > 1 ? 'S' : ''}! ${fresh.map(h => `<b>${h.name}</b>`).join(' · ')}<br><span style="font-size:13px">for: ${fresh.map(h => h.why).join(' · ')}</span></div>`;
+  if (fresh.length) hatMsg = `<div class="newhat">🎩 NEW HAT${fresh.length > 1 ? 'S' : ''}! ${fresh.map(h => `<b>${h.name}</b>`).join(' · ')}<br><span style="font-size:13px">${fresh.map(h => h.why).join(' · ')}</span></div>`;
 
   const stats = { score, hops, peakWpm: Math.min(250, wpmOf(peakPace)), avgWpm: Math.min(250, wpm), accuracy: acc, kills: runKills,
     hat: hatSave.equipped || null, durationMs: Math.round(playTime * 1000), log: runLog };
@@ -1769,6 +1772,11 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Escape') { buffer = ''; renderLabels(); return; }
+  if (e.key === ' ') {   // a little hop for fun; no gameplay effect
+    e.preventDefault();
+    if (!player.hop && !player.falling && !player.jump) { player.jump = 0.0001; tone(330, 0.12, 'sine', 0.06, 1.8); }
+    return;
+  }
   if (e.key === 'Backspace') { e.preventDefault(); buffer = buffer.slice(0, -1); renderLabels(); return; }
   if (e.key.length !== 1) return;
   const ch = e.key.toLowerCase();
@@ -1847,7 +1855,13 @@ function update(dt) {
       }
     } else if (player.tile) {
       const t = player.tile;
-      P.set(t.g.position.x, topOf(t), t.g.position.z);
+      let jy = 0;
+      if (player.jump) {
+        player.jump += dt / 0.4;
+        if (player.jump >= 1) { player.jump = 0; player.squash = 0.8; sfx.land(); }
+        else jy = Math.sin(Math.PI * player.jump) * 0.9;
+      }
+      P.set(t.g.position.x, topOf(t) + jy, t.g.position.z);
       player.squash *= Math.exp(-dt * 9);
       const s = player.squash, bob = playing ? 0 : Math.sin(clock * 2.5) * 0.03;
       player.rig.scale.set(1 + 0.25 * s, 1 - 0.3 * s + bob, 1 + 0.25 * s);
@@ -1866,6 +1880,19 @@ function update(dt) {
     }
     // facing (on the menus, sway to show off the hat)
     if (showcase) player.face = Math.PI / 4 + Math.sin(clock * 0.9) * 0.9;
+    if (player.danceT > 0) player.danceT -= dt;
+    const dancing = (state === 'over' && showcase) || (player.danceT > 0 && !player.hop && !player.falling);
+    if (dancing) {
+      const beat = clock * 2.4;                       // bounce on the beat, lean side to side, spin every 4 beats
+      const b = Math.abs(Math.sin(beat * Math.PI));
+      player.rig.position.y = b * 0.28;
+      player.rig.scale.set(1 + (1 - b) * 0.18, 1 - (1 - b) * 0.2, 1 + (1 - b) * 0.18);
+      player.rig.rotation.z = Math.sin(beat * Math.PI / 2) * 0.28;
+      const ph = beat % 4;
+      player.rig.rotation.y = ph > 3 ? easeInOut(ph - 3) * Math.PI * 2 : 0;
+    } else if (player.rig.position.y || player.rig.rotation.z || player.rig.rotation.y) {
+      player.rig.position.y = 0; player.rig.rotation.z = 0; player.rig.rotation.y = 0;
+    }
     if (player.hat) {
       const u = player.hat.userData;
       if (u.spin) u.spin.rotation.y += dt * (showcase ? 6 : 14 + curTier * 4);

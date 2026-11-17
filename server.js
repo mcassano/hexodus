@@ -25,7 +25,9 @@ const db = process.env.DATABASE_URL ? new pg.Pool({ connectionString: process.en
 if (!db) console.warn('DATABASE_URL not set; leaderboard disabled');
 
 /* ---------- daily island ---------- */
-const today = () => new Date().toISOString().slice(0, 10);   // UTC day
+// The island changes at midnight Mountain time.
+const DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' });
+const today = () => DAY_FMT.format(new Date());   // YYYY-MM-DD
 function seedFor(date) {
   let h = 2166136261;
   for (const c of 'hextyper:' + date) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
