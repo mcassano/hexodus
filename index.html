@@ -286,7 +286,9 @@ const PACE_MIN = 0.6, PACE_MAX = 13;
 let pace = 1.6, peakPace = 0, paceWords = 0, wordT0 = 0;
 const wpmOf = cps => Math.round(cps * 12);
 const hopTime = () => 0.25 + 4.5 / pace;                         // expected seconds per hop at your pace
-const tide = () => 1 + Math.pow(playTime / 420, 1.4);            // the void speeds up for everyone
+// Gentle mode for ultra-beginners (a kid pecking one letter at a time): 0 at 25+ WPM, 1 at 15 WPM or below.
+const gentle = () => clamp((25 - wpmOf(pace)) / 10, 0, 1);
+const tide = () => 1 + Math.pow(playTime * (1 - 0.6 * gentle()) / 420, 1.4);   // the void speeds up for everyone (slower for beginners)
 const speedBonus = cps => clamp(Math.pow(cps * 12 / 40, 1.2), 0.3, 4); // 40 WPM = ×1
 const paceBonus = () => speedBonus(pace);
 function recordWord(len) {
@@ -745,9 +747,9 @@ function removeShade(s, color = 0x9b5cff) {
   shades.splice(shades.indexOf(s), 1);
   burst(s.g.position.clone(), new THREE.Color(color), 26, 5, 2);
 }
-const shadeInterval = () => clamp(hopTime() * 1.3 / tide(), 0.6, 4);   // a shade steps a bit slower than you hop
+const shadeInterval = () => clamp(hopTime() * 1.3 / tide(), 0.6, 12);  // a shade steps a bit slower than you hop, however slow you are
 const shadeSpawnInterval = () => Math.max(4, 12 / tide());
-const maxShades = () => Math.min(5, 1 + Math.floor(playTime / 60));
+const maxShades = () => gentle() >= 0.5 ? 1 : Math.min(5, 1 + Math.floor(playTime / 60));
 
 /* ================================================================
    PARTICLES & MOTES
@@ -1494,7 +1496,7 @@ function computeFuse() {
   const avgLen = choices.length ? choices.reduce((a, c) => a + c.word.length, 0) / choices.length : 5;
   const warm = paceWords < 8 ? 1.5 : 1;   // gentle warm-up while we learn your speed
   const kind = 1 + clamp((30 - wpmOf(pace)) / 30, 0, 0.4);   // extra slack for beginners (<30 WPM)
-  return (1.0 + avgLen / pace * 1.4) * warm * kind / Math.pow(tide(), 0.6);
+  return (1.0 + avgLen / pace * 1.4) * warm * kind * (1 + gentle() * 1.5) / Math.pow(tide(), 0.6);
 }
 
 function startHop(t) {
@@ -1795,6 +1797,7 @@ addEventListener('keydown', e => {
   const matches = live.filter(t => t.word.startsWith(cand));
   if (!matches.length) { typeError(); return; }
   buffer = cand; correct++; logKey();
+  if (gentle()) player.fuse = Math.min(player.fuseMax, player.fuse + gentle() * player.fuseMax * 0.35);   // every letter buys time
   sfx.key(buffer.length - 1);
   const done = matches.find(t => t.word === buffer);
   if (done) requestHop(done);
@@ -1874,7 +1877,8 @@ function update(dt) {
       player.rig.scale.set(1 + 0.25 * s, 1 - 0.3 * s + bob, 1 + 0.25 * s);
 
       if (playing) {
-        const burn = (choices.length ? 1 : 4) * ts * (bossActive() && boss.intro > 0 ? 0 : 1);
+        const burn = (choices.length ? 1 : 4) * ts * (bossActive() && boss.intro > 0 ? 0 : 1)
+          * (buffer ? 1 - gentle() : 1);   // beginners: the ground waits while you're mid-word
         player.fuse -= dt * burn;
         const p = clamp(player.fuse / player.fuseMax, 0, 1);
         t.topMat.color.copy(t.baseColor).lerp(RED, clamp((0.55 - p) / 0.55, 0, 1) * 0.85);
