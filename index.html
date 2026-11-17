@@ -2301,7 +2301,10 @@ function updateBeacon(dt, ts) {
     return;
   }
   const b = beacon;
-  b.time -= dt * ts;
+  // never fade while it's right next to you (or you're already hopping onto it): that would be cruel
+  const within = hdist(b.tile.q, b.tile.r, player.q, player.r) <= 1;
+  if (!within) b.time -= dt * ts;
+  else b.time = Math.max(b.time, 3);
   b.star.rotation.y += dt * 3; b.star.position.y = 1.5 + Math.sin(clock * 3) * 0.15;
   b.halo.scale.setScalar(1 + (clock * 1.5 % 1) * 0.6);
   beamMat.opacity = (b.time < 4 ? (Math.sin(clock * 20) > 0 ? .45 : .1) : .25 + Math.sin(clock * 4) * .08);
