@@ -55,7 +55,7 @@ const speedClass = wpm => CLASSES.reduce((c, [name, min]) => (wpm >= min ? name 
 const BLOCKED = new Set(('ASS FUK FUC FCK FKU CUM CUK COK DIK DIC DIX SEX SXY TIT TTS NIG NGR NGA FAG FGT KKK ' +
   'PIS PSS WTF STF GAY HOE HOR JIZ JAP KYS NAZ SS1 VAG XXX POO PEE PUS PUD RAP RPE SUK SUC SLT WHR GOD JEW')
   .split(' '));
-const HATS = new Set(['beanie', 'party', 'tophat', 'propeller', 'viking', 'crown', 'halo', 'wizard', 'flame']);
+const HAT_ID = /^[a-z]{2,16}$/;   // the head item shown next to your initials
 
 function validate(run, tok) {
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -65,7 +65,7 @@ function validate(run, tok) {
   if (!int(run.peakWpm, 0, 250) || !int(run.avgWpm, 0, 250)) return 'implausible speed';
   if (!int(run.accuracy, 0, 100) || !int(run.kills, 0, 1000)) return 'bad stats';
   if (!int(run.durationMs, 0, 6 * 3600_000)) return 'bad duration';
-  if (run.hat != null && !HATS.has(run.hat)) return 'bad hat';
+  if (run.hat != null && !HAT_ID.test(run.hat)) return 'bad hat';
   const elapsed = Date.now() - tok.t;
   if (run.durationMs > elapsed + 3000) return 'run is longer than real time';
   const secs = Math.max(1, run.durationMs / 1000);
