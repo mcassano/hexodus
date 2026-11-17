@@ -353,6 +353,7 @@ const easeInOut = x => x < .5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2;
 
 let state = 'title';           // title | play | paused | over
 let score = 0, best = +(safeGet('hextyper-best') || 0);
+const MAX_HEARTS = 3;   // a hard cap: a steady typer can't stockpile lives and play forever
 let hearts = 3, streak = 0, maxStreak = 0, hops = 0, correct = 0, errors = 0;
 let playTime = 0, slowmo = 0, zone = 1, buffer = '', shadeTimer = 6, shakeAmt = 0, clock = 0;
 let choices = [];
@@ -1610,7 +1611,7 @@ const POWERS = {
   laser: { icon: '⚡', name: 'Long Laser', desc: 'Your laser reaches one hex farther', max: 3 },
   magnet: { icon: '🧲', name: 'Magnet', desc: 'Also grab pickups next to where you land', max: 1 },
   stone: { icon: '◈', name: 'Stone Skin', desc: 'Resting stones last twice as long', max: 2 },
-  heart: { icon: '♥', name: 'Second Wind', desc: 'One more heart, right now', max: 9 },
+  heart: { icon: '♥', name: 'Second Wind', desc: 'Refill a missing heart, right now', max: 9 },
   beacon: { icon: '★', name: 'Beacon Sense', desc: 'Beacons last half again as long', max: 2 },
   ward: { icon: '🛡', name: 'Ward', desc: 'Blocks the next shade that catches you (recharges at each Spire)', max: 3 },
   quick: { icon: '⏱', name: 'Quick Feet', desc: 'A little more time on every tile', max: 3 },
@@ -1625,7 +1626,8 @@ function maybeOfferPowers() {
 }
 function offerPowers() {
   if (state !== 'play' || picking) return;
-  const open = Object.keys(POWERS).filter(k => (powers[k] || 0) < POWERS[k].max).sort(() => Math.random() - 0.5).slice(0, 3);
+  // (Second Wind is only offered when you're missing a heart)
+  const open = Object.keys(POWERS).filter(k => (powers[k] || 0) < POWERS[k].max && (k !== 'heart' || hearts < MAX_HEARTS)).sort(() => Math.random() - 0.5).slice(0, 3);
   if (!open.length) return;
   picking = { cards: open, buf: '', guard: 0.7, saved: buffer };   // ignore keys for a moment: stray letters can't pick for you
   buffer = ''; document.body.classList.add('picking');
@@ -1664,7 +1666,7 @@ function pickType(ch) {
 }
 function choosePower(k) {
   powers[k] = (powers[k] || 0) + 1; questEvent('power');
-  if (k === 'heart') hearts++;
+  if (k === 'heart') hearts = Math.min(MAX_HEARTS, hearts + 1);
   if (k === 'ward') wardCharges++;
   const saved = picking.saved;
   picking = null; document.body.classList.remove('picking'); renderPicker();
@@ -2350,7 +2352,7 @@ function reachBeacon(t) {
   const pos = new THREE.Vector3(t.x, topOf(t) + 1.5, t.z);
   popup(`★ BEACON ×${beaconChain}  +${pts}`, pos.clone().setY(pos.y + 1), 'combo');
   burst(pos, 0xffd23f, 40, 6, 4);
-  if (beaconChain % 4 === 0 && hearts < 5) { hearts++; popup('♥ +1', pos.clone().setY(pos.y + 2), 'heart'); }
+  if (beaconChain % 4 === 0 && hearts < MAX_HEARTS) { hearts++; popup('♥ +1', pos.clone().setY(pos.y + 2), 'heart'); }
   streak += 3; maxStreak = Math.max(maxStreak, streak);
   sfx.gem(); sfx.zone();
   shakeAmt = 0.2;
@@ -2539,11 +2541,11 @@ function bossDefeat() {
   const lev = b.kind === 'leviathan';
   let pts = Math.round(1200 * (b.level + 1) * (lev ? 2.5 : 1) * multiplier() * paceBonus());
   if (flawless) pts *= 2;
-  if (lev) { R.leviathan = 1; if (hearts < 5) hearts++; }
+  if (lev) { R.leviathan = 1; if (hearts < MAX_HEARTS) hearts++; }
   runKills++; if (flawless) runFlawless++; questEvent('warden');
   score += pts;
   streak += 5; maxStreak = Math.max(maxStreak, streak);
-  if (hearts < 5) hearts++;
+  if (hearts < MAX_HEARTS) hearts++;
   slowmo = Math.max(slowmo, 2.5); document.body.classList.add('slow');
   b.dying = 0.001;
   player.danceT = 2.5;
@@ -3171,7 +3173,7 @@ function reachSpire() {
   spireLeg++; R.spires = (R.spires || 0) + 1; questEvent('spire');
   const pts = Math.round(1500 * (1 + 0.5 * (spireLeg - 1)) * multiplier() * paceBonus());   // grows gently each leg
   score += pts;
-  if (hearts < 5) hearts++;
+  if (hearts < MAX_HEARTS) hearts++;
   banner('SPIRE REACHED!', `+${pts.toLocaleString()}  ·  ♥ +1  ·  leg ${spireLeg + 1} begins`);
   const P = player.g.position;
   for (let i = 0; i < 6; i++) setTimeout(() => burst(P.clone().add(new THREE.Vector3(rand(-2, 2), rand(2, 6), rand(-2, 2))), [0xc9a7ff, 0xffd23f, 0x7dffb0][i % 3], 30, 6, 3), i * 140);
@@ -3801,8 +3803,9 @@ function collect(t) {
     popup('⧗ SLOW TIME', pos.clone().setY(pos.y + 0.6), 'time'); burst(pos, 0x5ce1ff, 24, 4, 3); sfx.time();
   } else if (t.type === 'heart') {
     R.hearts++;
-    if (hearts < 5) hearts++;
-    popup('♥ +1', pos.clone().setY(pos.y + 0.6), 'heart'); burst(pos, 0xff4d6d, 24, 4, 3); sfx.heart();
+    if (hearts < MAX_HEARTS) { hearts++; popup('♥ +1', pos.clone().setY(pos.y + 0.6), 'heart'); }
+    else { const pts = Math.round(250 * multiplier() * paceBonus()); score += pts; popup('♥ full · +' + pts, pos.clone().setY(pos.y + 0.6), 'heart'); }   // already full: points instead
+    burst(pos, 0xff4d6d, 24, 4, 3); sfx.heart();
   }
   t.g.remove(t.item); t.item = null; t.type = 'plain';
 }
