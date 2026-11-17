@@ -112,26 +112,24 @@ async function migrate() {
   `);
 }
 
-// Boards show each player's best run, so one person can't fill the top 10.
+// Boards list every run, so the same initials can appear more than once.
 async function board(scope, cls, date) {
   const where = [], args = [];
   if (scope === 'today') { args.push(date); where.push(`daily_date = $${args.length}`); }
   if (cls) { args.push(cls); where.push(`speed_class = $${args.length}`); }
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
-  const { rows } = await db.query(`
-    SELECT * FROM (
-      SELECT DISTINCT ON (initials) initials, score, hat, peak_wpm, hops, speed_class
-      FROM runs ${w} ORDER BY initials, score DESC
-    ) best ORDER BY score DESC LIMIT 10`, args);
-  return rows;
+  const [{ rows }, { rows: [{ n }] }] = await Promise.all([
+    db.query(`SELECT id::text, initials, score, hat, peak_wpm, hops, speed_class FROM runs ${w}
+              ORDER BY score DESC, created_at ASC LIMIT 10`, args),
+    db.query(`SELECT count(*)::int AS n FROM runs ${w}`, args)]);
+  return { rows, count: n };
 }
 async function rank(score, scope, cls, date) {
   const where = [], args = [score];
   if (scope === 'today') { args.push(date); where.push(`daily_date = $${args.length}`); }
   if (cls) { args.push(cls); where.push(`speed_class = $${args.length}`); }
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
-  const { rows } = await db.query(
-    `SELECT count(*)::int AS n FROM (SELECT initials, max(score) s FROM runs ${w} GROUP BY initials) b WHERE s > $1`, args);
+  const { rows } = await db.query(`SELECT count(*)::int AS n FROM runs ${w}${w ? ' AND' : ' WHERE'} score > $1`, args);
   return rows[0].n + 1;
 }
 
@@ -162,7 +160,7 @@ async function api(req, res, url) {
   if (route === 'GET /api/board') {
     const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'today';
     const cls = CLASSES.some(([c]) => c === url.searchParams.get('cls')) ? url.searchParams.get('cls') : null;
-    return send(res, 200, { date: today(), rows: await board(scope, cls, today()) });
+    return send(res, 200, { date: today(), ...(await board(scope, cls, today())) });
   }
 
   if (route === 'POST /api/submit') {
@@ -173,12 +171,13 @@ async function api(req, res, url) {
     const why = validate(run, tok);
     if (why) return send(res, 422, { error: why });
     const cls = speedClass(run.avgWpm);
+    let runId;
     try {
-      await db.query(`
+      ({ rows: [{ id: runId }] } = await db.query(`
         INSERT INTO runs (token_id, initials, score, hops, peak_wpm, avg_wpm, accuracy, kills, hat, duration_ms, speed_class, daily_date, log)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id::text`,
         [tok.id, run.initials, run.score, run.hops, run.peakWpm, run.avgWpm, run.accuracy, run.kills, run.hat ?? null,
-          run.durationMs, cls, tok.date, JSON.stringify(run.log)]);
+          run.durationMs, cls, tok.date, JSON.stringify(run.log)]));
     } catch (e) {
       if (e.code === '23505') return send(res, 409, { error: 'run already posted' });
       throw e;
@@ -186,7 +185,7 @@ async function api(req, res, url) {
     const [rankToday, rankAll, rankClass, top] = await Promise.all([
       rank(run.score, 'today', null, tok.date), rank(run.score, 'all', null), rank(run.score, 'today', cls, tok.date),
       board('today', null, tok.date)]);
-    return send(res, 200, { rankToday, rankAll, rankClass, cls, date: tok.date, rows: top });
+    return send(res, 200, { id: runId, rankToday, rankAll, rankClass, cls, date: tok.date, rows: top.rows, count: top.count });
   }
   return send(res, 404, { error: 'not found' });
 }

@@ -1888,8 +1888,29 @@ async function loadDaily() {
   try {
     const d = await api('/api/daily');
     NET.daily = true; NET.board = !!d.board; NET.date = d.date; worldSeed = d.seed >>> 0;
-    if (NET.board) { const b = await api('/api/board?scope=today'); NET.top = b.rows[0] || null; }
+    if (NET.board) await loadBoard();
   } catch (e) { NET.daily = NET.board = false; }
+}
+// Today's board for the welcome screen; on a quiet day, fall back to the all-time board.
+async function loadBoard() {
+  try {
+    let b = await api('/api/board?scope=today'); b.scope = 'today';
+    if (!b.rows.length) { const all = await api('/api/board?scope=all'); if (all.rows.length) { b = all; b.scope = 'all'; } }
+    NET.boardData = b;
+  } catch (e) {}
+}
+function boardRows(rows, meId, limit = 10) {
+  return rows.slice(0, limit).map((x, i) =>
+    `<div class="row${x.id === meId ? ' me' : ''}"><b>${i + 1}</b><span class="ini">${x.initials}</span><span>${HEAD_ICON[x.hat] || ''}</span>` +
+    `<span class="sc">${x.score.toLocaleString()}</span><span class="wpm">${x.peak_wpm} WPM</span></div>`).join('');
+}
+function titleBoard() {
+  if (!NET.daily) return '';
+  const b = NET.boardData;
+  const head = `<div class="sub" style="margin:18px 0 4px">TODAY'S ISLAND · ${fmtDate(NET.date)}</div>`;
+  if (!b || !b.rows.length) return head + `<div class="sub" style="margin:8px 0 2px;color:#e8e2ff">No runs yet today. Be the first on the board!</div>`;
+  const label = b.scope === 'today' ? `${b.count} RUN${b.count === 1 ? '' : 'S'} TODAY` : 'ALL-TIME TOP · NONE YET TODAY';
+  return head + `<div class="board" style="margin:4px 0 2px">${boardRows(b.rows, null, 5)}</div><div class="sub" style="font-size:11px">${label}</div>`;
 }
 const fmtDate = d => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).toUpperCase();
 function logHop(q, r, respawned) {
@@ -1913,11 +1934,7 @@ function renderPost() {
 }
 function renderBoard(extra = '') {
   const r = post.result;
-  const rows = r.rows.map((x, i) => {
-    const me = x.initials === post.letters && x.score === post.stats.score;
-    return `<div class="row${me ? ' me' : ''}"><b>${i + 1}</b><span class="ini">${x.initials}</span><span>${HEAD_ICON[x.hat] || ''}</span>` +
-      `<span class="sc">${x.score.toLocaleString()}</span><span class="wpm">${x.peak_wpm} WPM</span></div>`;
-  }).join('');
+  const rows = boardRows(r.rows, r.id);
   const mine = r.rankToday > r.rows.length ? `<div class="gap">⋯</div><div class="row me"><b>${r.rankToday}</b><span class="ini">${post.letters}</span>` +
     `<span>${HEAD_ICON[post.stats.hat] || ''}</span><span class="sc">${post.stats.score.toLocaleString()}</span><span class="wpm">${post.stats.peakWpm} WPM</span></div>` : '';
   $('#panel').innerHTML = `
@@ -1935,7 +1952,7 @@ async function submitRun() {
   safeSet('hextyper-initials', p.letters);
   try {
     p.result = await api('/api/submit', { token: NET.token, initials: p.letters, ...p.stats });
-    NET.token = null; NET.top = p.result.rows[0] || NET.top;
+    NET.token = null; NET.boardData = { rows: p.result.rows, count: p.result.count, scope: 'today' };
     let medal = '';
     if (p.result.rankToday === 1 && !wardrobe.unlocked.includes('medal')) {
       wardrobe.unlocked.push('medal'); wardrobe.equip.body = 'medal'; saveWardrobe(); applyOutfit();
@@ -2216,8 +2233,8 @@ function showTitle() {
     <div class="title">HEXTYPER</div>
     <div class="tag">Type a word to hop. The ground won't wait.</div>
     <div class="cta">Press Enter to begin</div>
-    ${NET.daily ? `<div class="sub" style="margin-top:16px">TODAY'S ISLAND · ${fmtDate(NET.date)}${NET.top ? ` · TOP: ${NET.top.initials} ${NET.top.score.toLocaleString()}` : ''}</div>` : ''}
-    ${best ? `<div class="sub" style="margin-top:6px">YOUR BEST ${best.toLocaleString()}</div>` : ''}
+    ${titleBoard()}
+    ${best ? `<div class="sub" style="margin-top:8px">YOUR BEST ${best.toLocaleString()}</div>` : ''}
     <div class="hatline" id="hatline">${wardrobeHTML()}</div>`;
   $('#overlay').classList.add('side');
   $('#overlay').classList.remove('hidden');
