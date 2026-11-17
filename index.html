@@ -88,6 +88,13 @@
   #picker .pi { font-size: 28px; } #picker .card b { display: block; font-size: 16px; margin: 2px 0 4px; } #picker .card b small { color: var(--next); }
   #picker .card p { font-size: 12px; color: #cfc6f2; margin: 0 0 8px; min-height: 30px; line-height: 1.3; }
   #picker .pw { font: 800 20px 'JetBrains Mono', monospace; color: #fff; } #picker .pw .d { color: var(--good); }
+  #picker .pw .n { color: var(--next); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+  body.picking #banner { opacity: 0 !important; transition: opacity .2s; }   /* the cards take the stage */
+  #picker .card { cursor: text; pointer-events: auto; position: relative; }
+  #picker .card.nudge .pw { animation: nudge .5s ease; }
+  @keyframes nudge { 30% { transform: scale(1.25); } 60% { transform: scale(.95); } }
+  #picker .card.nudge::after { content: 'type it to choose ⌨'; position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%); white-space: nowrap;
+    font: 600 12px 'Fredoka'; color: var(--next); background: rgba(16,10,38,.9); padding: 3px 8px; border-radius: 8px; }
   body.picking #labels .lbl { opacity: .12; }
   #picker.guard .card { opacity: .55; }
   #powers { margin-top: 3px; font-size: 15px; letter-spacing: 4px; } #powers small { font-size: 10px; color: var(--next); letter-spacing: 0; }
@@ -1654,7 +1661,9 @@ function updatePicker() {
   for (const card of $('#picker').querySelectorAll('.card')) {
     const k = card.dataset.word, hit = !!picking.buf && k.startsWith(picking.buf);
     card.classList.toggle('hot', hit); card.classList.toggle('dim', !!picking.buf && !hit);
-    card.querySelector('.pw').innerHTML = `<span class="d">${hit ? picking.buf : ''}</span>${k.slice(hit ? picking.buf.length : 0)}`;
+    const done = hit ? picking.buf : '', rest = k.slice(done.length);
+    // underline the next letter, like every other word in the game: it says "type me"
+    card.querySelector('.pw').innerHTML = `<span class="d">${done}</span><span class="n">${rest[0] || ''}</span>${rest.slice(1)}`;
   }
 }
 function pickType(ch) {
@@ -4101,7 +4110,10 @@ function menuGo() {
   if (state === 'paused') { state = 'play'; $('#overlay').classList.add('hidden'); ac(); }
   else startGame();
 }
-document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack')) showTitle(); if (e.target.closest('#shareBtn')) shareCard(); });
+document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack')) showTitle(); if (e.target.closest('#shareBtn')) shareCard();
+  const card = e.target.closest('#picker .card');   // clicking a power card: show that it's typed, not clicked
+  if (card) { card.classList.remove('nudge'); void card.offsetWidth; card.classList.add('nudge'); setTimeout(() => card.classList.remove('nudge'), 1800); tone(660, 0.1, 'sine', 0.05); }
+});
 $('#soundBtn').addEventListener('click', e => { e.stopPropagation(); cycleSound(); e.currentTarget.blur(); });
 $('#pauseBtn').addEventListener('click', e => { e.stopPropagation(); pause(); e.currentTarget.blur(); });
 applySound();
