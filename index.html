@@ -2928,6 +2928,116 @@ MINIGAMES.ski = root => {
   return { update, key, back, cleanup };
 };
 
+/* ---------- Lane runner: type a lane's word to hop into it ---------- */
+MINIGAMES.runner = root => {
+  const LW = 1.7, lanes = [-LW, 0, LW];
+  const speed = 8, gap = speed * clamp(hopTime() * 1.0, 1.5, 5);
+  const N = 10, firstZ = 12, endZ = firstZ + gap * (N - 1) + 8;
+  const trackLen = endZ + 30;
+  const road = new THREE.Mesh(new THREE.BoxGeometry(LW * 3 + 0.6, 0.3, trackLen), new THREE.MeshStandardMaterial({ color: 0x3b2d6e, roughness: .6 }));
+  road.position.set(0, -0.15, trackLen / 2 - 8); root.add(road);
+  for (const xx of [-LW / 2, LW / 2]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, trackLen), new THREE.MeshBasicMaterial({ color: 0x8a6cff })); st.position.set(xx, 0.01, trackLen / 2 - 8); root.add(st); }
+  for (const sd of [-1, 1]) { const ed = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, trackLen), new THREE.MeshBasicMaterial({ color: sd < 0 ? 0xff5ad1 : 0x5ce1ff })); ed.position.set(sd * (LW * 1.5 + 0.35), 0.05, trackLen / 2 - 8); root.add(ed); }
+  for (let z = 4; z < trackLen; z += 9) {   // neon arches overhead
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(LW * 1.5 + 0.9, 0.08, 6, 24, Math.PI), new THREE.MeshBasicMaterial({ color: [0xff5ad1, 0x5ce1ff, 0xffd23f][(z / 9 | 0) % 3] }));
+    arch.position.set(0, 0, z); root.add(arch);
+  }
+  for (let i = 0; i < 40; i++) {   // floating hexes in the distance
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(rand(0.6, 1.4), rand(0.6, 1.4), 0.4, 6), new THREE.MeshStandardMaterial({ color: [0xb7a6ff, 0xf59fc8, 0x8ee35c][i % 3], flatShading: true }));
+    h.position.set((Math.random() < .5 ? -1 : 1) * rand(7, 16), rand(-4, 3), rand(0, trackLen)); root.add(h);
+  }
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0xc8813a, flatShading: true }), crateBand = new THREE.MeshStandardMaterial({ color: 0x7a4a1a });
+  const coinGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.06, 18); coinGeo.rotateX(Math.PI / 2);
+  const coinMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xb07800, emissiveIntensity: .7, metalness: .6, roughness: .25 });
+  const rows = [], coins = [];
+  for (let i = 0; i < N; i++) {
+    const z = firstZ + gap * i;
+    const nBlock = Math.random() < 0.45 ? 2 : 1;
+    const order = [0, 1, 2].sort(() => Math.random() - 0.5), blocked = order.slice(0, nBlock), free = order.slice(nBlock);
+    const crates = blocked.map(l => {
+      const c = new THREE.Group(); c.position.set(lanes[l], 0.45, z);
+      c.add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), crateMat));
+      for (const r of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.95), crateBand); b.rotation.z = r; c.add(b); }
+      root.add(c); return c;
+    });
+    const cl = free[Math.random() * free.length | 0];
+    for (let k = 0; k < 4; k++) { const co = new THREE.Mesh(coinGeo, coinMat); co.position.set(lanes[cl], 0.55, z - 2.4 + k * 0.8); root.add(co); coins.push({ m: co, lane: cl }); }
+    rows.push({ z, blocked, crates, hit: false });
+  }
+  const blob = miniBlob(); root.add(blob);
+  const hudEl = $('#miniHud');
+  let z = 0, lane = 1, x = 0, coinsGot = 0, bumps = 0, stumble = 0, typed = '', done = false;
+  let opts = [], els = [];
+  function newWords() {
+    els.forEach(e => e.remove());
+    opts = [0, 1, 2].filter(l => l !== lane);
+    const ws = wordPair(clamp(tierFor(false), 0, 1));
+    els = opts.map(() => miniLabel()); typed = '';
+    opts.words = ws; render();
+  }
+  function render() {
+    hudEl.innerHTML = `<div class="mt">🏃 RUN! · 🪙 ${coinsGot}</div><div class="mh">type a lane's word to hop into it · dodge the crates</div>`;
+    els.forEach((el, i) => {
+      const w = opts.words[i], hit = typed && w.startsWith(typed);
+      el.innerHTML = miniWordHTML(w, hit ? typed : '');
+      el.classList.toggle('dim', !!typed && !hit); el.classList.toggle('hot', !!hit);
+    });
+  }
+  function update(dt) {
+    const sp = done ? speed * 0.4 : stumble > 0 ? speed * 0.45 : speed;
+    z += sp * dt; stumble = Math.max(0, stumble - dt);
+    x += (lanes[lane] - x) * Math.min(1, dt * 9);
+    const rig = blob.userData.rig;
+    blob.position.set(x, Math.abs(Math.sin(clock * 11)) * 0.14 + Math.max(0, 1 - Math.abs(lanes[lane] - x) / LW) * 0, z);
+    rig.rotation.x = stumble > 0 ? -0.6 : 0.18; rig.rotation.z = (x - lanes[lane]) * 0.25;
+    for (const c of coins) {
+      if (!c.m.visible) continue;
+      c.m.rotation.y += dt * 4;
+      if (Math.abs(c.m.position.z - z) < 0.5 && Math.abs(c.m.position.x - x) < 0.8) {
+        c.m.visible = false; coinsGot++; render();
+        tone(1320 + (coinsGot % 5) * 90, 0.08, 'square', 0.035, 1.3);
+        burst(new THREE.Vector3(MINI_AT.x + c.m.position.x, MINI_AT.y + 0.6, MINI_AT.z + c.m.position.z), 0xffd23f, 5, 1.5, 1);
+      }
+    }
+    for (const r of rows) {
+      if (r.hit || Math.abs(r.z - z) > 0.55) continue;
+      const myLane = Math.round(x / LW) + 1;
+      const k = r.blocked.indexOf(myLane);
+      if (k >= 0) {
+        r.hit = true; bumps++; stumble = 0.7; shakeAmt = 0.3;
+        const c = r.crates[k]; c.visible = false;
+        burst(new THREE.Vector3(MINI_AT.x + c.position.x, MINI_AT.y + 0.5, MINI_AT.z + c.position.z), 0xc8813a, 20, 4, 3);
+        tone(130, 0.3, 'square', 0.06, 0.4);
+      }
+    }
+    els.forEach((el, i) => {
+      const [sx, sy, vis] = miniProject(lanes[opts[i]], 1.7, z + 6);
+      el.style.left = sx + 'px'; el.style.top = sy + 'px'; el.style.display = vis ? '' : 'none';
+    });
+    if (!done && z >= endZ) {
+      done = true; els.forEach(e => e.remove()); els = [];
+      const clean = bumps === 0;
+      endMinigame(coinsGot * 70 + (clean ? 1000 : 0), clean ? '🏃 PERFECT RUN!' : `🏃 ${coinsGot} COINS`, clean ? 'not a single crate' : `${bumps} bump${bumps === 1 ? '' : 's'}`);
+    }
+    miniCam.position.lerp(tmp.set(MINI_AT.x + x * 0.5, MINI_AT.y + 3.3, MINI_AT.z + z - 5.2), 1 - Math.exp(-dt * 6));
+    miniCam.lookAt(MINI_AT.x + x * 0.3, MINI_AT.y + 0.5, MINI_AT.z + z + 7);
+  }
+  function key(ch) {
+    if (done || !els.length) return;
+    const cand = typed + ch;
+    if (!opts.words.some(w => w.startsWith(cand))) { sfx.err(); return; }
+    typed = cand; correct++; sfx.key(typed.length - 1);
+    const i = opts.words.indexOf(typed);
+    if (i >= 0) { lane = opts[i]; tone(440, 0.1, 'sine', 0.05, 1.8); newWords(); return; }
+    render();
+  }
+  function back() { typed = typed.slice(0, -1); render(); }
+  function cleanup() { els.forEach(e => e.remove()); }
+  miniCam.position.set(MINI_AT.x, MINI_AT.y + 3.3, MINI_AT.z - 5.2); miniCam.lookAt(MINI_AT.x, MINI_AT.y + 0.5, MINI_AT.z + 7);
+  newWords();
+  return { update, key, back, cleanup };
+};
+
 /* ================================================================
    AREA CLEARED — boxed in with nowhere left to hop? That's an
    accomplishment: a bonus, then you're whisked to fresh ground and
