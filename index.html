@@ -245,6 +245,14 @@
   .chip span { color: var(--muted); font-size: 11px; letter-spacing: .08em; }
   .letters { margin: -4px 0 12px; font-size: 14px; color: #e8e2ff; } .letters b { color: var(--next); letter-spacing: .05em; }
   .letters span { font-size: 13px; color: var(--good); } .letters span b { color: var(--good); }
+  .streakDays { color: #ffb347; }
+  .coll { text-align: left; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
+  .csec { margin-bottom: 10px; } .csec .sub { margin-bottom: 4px; }
+  .cgrid { display: flex; flex-wrap: wrap; gap: 5px; }
+  .citem { font-size: 12px; padding: 3px 8px; border-radius: 8px; background: rgba(125,255,176,.12); border: 1px solid rgba(125,255,176,.35); color: #e8e2ff; }
+  .citem.locked { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.1); color: rgba(255,255,255,.3); letter-spacing: .15em; }
+  .cline { font-size: 13px; color: #e8e2ff; font-style: italic; padding: 1px 0; } .cline.locked { color: rgba(255,255,255,.25); font-style: normal; letter-spacing: .15em; }
+  #collBtn { margin-left: 4px; }
   .quests { margin: 12px auto 0; max-width: 330px; text-align: left; }
   .qrow { font-size: 14px; color: #e8e2ff; padding: 2px 4px; display: flex; gap: 8px; }
   .qrow span { color: var(--muted); width: 14px; } .qrow em { margin-left: auto; font-style: normal; color: var(--muted); font-size: 12px; }
@@ -3666,7 +3674,7 @@ function gameOver() {
   // wardrobe: lifetime stats, then whatever this run earned
   life.runs++; life.hops += hops; life.letters += correct; life.wardens += runKills; life.stones += R.stones;
   life.shades += R.shades; life.spaceHops += R.spaceHops; life.gems += R.gems; life.bridges += R.bridges;
-  const day = NET.date || new Date().toISOString().slice(0, 10);
+  const day = questDay();
   if (!life.days.includes(day)) life.days = [...life.days, day].slice(-60);
   saveLife();
   safeSet('hextyper-letters', JSON.stringify(letterStats));
@@ -3714,16 +3722,43 @@ function gameOver() {
   }, 1100);
 }
 
+// Consecutive days played, counting today or yesterday as the latest.
+function dayStreak() {
+  const days = new Set(life.days || []);
+  let d = new Date(questDay() + 'T12:00:00Z');
+  if (!days.has(d.toISOString().slice(0, 10))) d = new Date(d - 864e5);
+  let n = 0;
+  while (days.has(d.toISOString().slice(0, 10))) { n++; d = new Date(d - 864e5); }
+  return n;
+}
+let collectionOpen = false;
+const SLOT_NAMES = { head: 'HATS', face: 'FACE', body: 'BODY', back: 'BACK', pet: 'PETS' };
+function showCollection() {
+  collectionOpen = true;
+  const have = ITEMS.filter(i => wardrobe.unlocked.includes(i.id)).length;
+  const sections = SLOTS.map(slot => {
+    const items = ITEMS.filter(i => i.slot === slot);
+    const got = items.filter(i => wardrobe.unlocked.includes(i.id)).length;
+    return `<div class="csec"><div class="sub">${SLOT_NAMES[slot]} · ${got}/${items.length}</div><div class="cgrid">` +
+      items.map(i => wardrobe.unlocked.includes(i.id) ? `<span class="citem" title="${i.why}">${HEAD_ICON[i.id] ? HEAD_ICON[i.id] + ' ' : ''}${i.name}</span>` : `<span class="citem locked">???</span>`).join('') + `</div></div>`;
+  }).join('');
+  const story = LORE.map((line, k) => loreFound.includes(k) ? `<div class="cline">“${line}”</div>` : `<div class="cline locked">???</div>`).join('');
+  $('#panel').innerHTML = `<div class="title" style="font-size:40px">COLLECTION</div>
+    <div class="sub" style="margin:2px 0 10px">${have} / ${ITEMS.length} ITEMS · 📜 ${loreFound.length} / ${LORE.length} STORY</div>
+    <div class="coll">${sections}<div class="csec"><div class="sub">📜 THE STORY</div>${story}</div></div>
+    <div id="collBack" class="cta" style="margin-top:12px">◀ Back <small>Esc</small></div>`;
+}
 function showTitle() {
+  collectionOpen = false;
   $('#panel').innerHTML = `
     <div class="title">HEXTYPER</div>
     <div class="tag">Type a word to hop. Race to the Spire 🗼</div>
     <div class="cta">▶ Start <small>Enter</small></div>
-    <div>${homeRowChip()}</div>
+    <div>${homeRowChip()} <span id="collBtn" class="chip">🎒 Collection</span></div>
     ${titleBoard()}
     ${questsHTML()}
     ${loreFound.length ? `<div class="sub" style="margin-top:8px">📜 STORY ${loreFound.length} / ${LORE.length}</div>` : ''}
-    ${best ? `<div class="sub" style="margin-top:8px">YOUR BEST ${best.toLocaleString()}</div>` : ''}
+    ${best ? `<div class="sub" style="margin-top:8px">YOUR BEST ${best.toLocaleString()}${dayStreak() >= 2 ? ` · <span class="streakDays">🔥 ${dayStreak()}-DAY STREAK</span>` : ''}</div>` : ''}
     <div class="hatline" id="hatline">${wardrobeHTML()}</div>`;
   $('#overlay').classList.add('side');
   $('#overlay').classList.remove('hidden');
@@ -3748,7 +3783,7 @@ function menuGo() {
   if (state === 'paused') { state = 'play'; $('#overlay').classList.add('hidden'); ac(); }
   else startGame();
 }
-document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); });
+document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack')) showTitle(); });
 $('#soundBtn').addEventListener('click', e => { e.stopPropagation(); cycleSound(); e.currentTarget.blur(); });
 $('#pauseBtn').addEventListener('click', e => { e.stopPropagation(); pause(); e.currentTarget.blur(); });
 applySound();
@@ -3756,6 +3791,8 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (state !== 'play') {
     if (showcase && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); cycleItem(e.key === 'ArrowLeft' ? -1 : 1); return; }
+    if (state === 'title' && collectionOpen && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); showTitle(); return; }
+    if (state === 'title' && !collectionOpen && (e.key === 'c' || e.key === 'C')) { showCollection(); return; }
     if (showcase && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); moveSlot(e.key === 'ArrowUp' ? -1 : 1); return; }
     if (state === 'over' && post && $('#postbox')) {
       if (post.stage === 'posting') { e.preventDefault(); return; }
