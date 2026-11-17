@@ -53,10 +53,14 @@
   #sentence { position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: nowrap; pointer-events: none;
     background: rgba(40, 6, 24, .88); border: 2px solid #ff3b6b; border-radius: 14px; padding: 7px 14px 8px; box-shadow: 0 0 26px rgba(255, 40, 90, .45); }
   #sentence.hidden { display: none; }
-  #sentence .ws { font: 700 18px 'JetBrains Mono', monospace; letter-spacing: .02em; }
+  #sentence .ws { font: 700 22px 'JetBrains Mono', monospace; letter-spacing: .02em; }
   #sentence .ws span { color: rgba(255,255,255,.4); margin: 0 3px; }
   #sentence .ws span.done { color: var(--good); text-decoration: line-through; text-decoration-thickness: 2px; opacity: .75; }
-  #sentence .ws span.cur { color: #ffd23f; font-size: 22px; text-shadow: 0 0 12px rgba(255,210,63,.7); }
+  #sentence .ws span.cur { color: #fff; font-size: 28px; text-shadow: 0 0 12px rgba(255,210,63,.5); }
+  #sentence .ws span.cur .d { color: var(--good); } #sentence .ws span.cur .n { color: var(--next); text-decoration: underline; text-underline-offset: 5px; }
+  #sentence .atk { height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); margin-top: 6px; overflow: hidden; }
+  #sentence .atk i { display: block; height: 100%; width: 100%; background: #ffd23f; }
+  #sentence .atk i.low { background: var(--bad); animation: blink .25s steps(1) infinite; }
   #sentence .hp { height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); margin-top: 6px; overflow: hidden; }
   #sentence .hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff3b6b, #ff9a3b); transition: width .4s; }
   #sentence .who { font: 700 11px 'Fredoka'; letter-spacing: .3em; color: #ff8fa8; margin-bottom: 2px; }
@@ -1324,21 +1328,11 @@ function clearChoices() {
 }
 function assignWords() {
   clearChoices();
-  // the boss's next curse word claims its rune hex first
-  const rune = bossActive() ? boss.rune : null;
-  const runeAdj = rune && rune.state === 'solid' && hdist(rune.q, rune.r, player.q, player.r) === 1;
+  if (bossActive()) return;   // no hopping during a Warden fight
   for (let i = 0; i < 6; i++) {
     const [dq, dr] = DIRS[i];
     const t = tiles.get(key(player.q + dq, player.r + dr));
     if (!t || t.state !== 'solid') continue;
-    if (runeAdj && t === rune) {
-      t.shown = boss.words[boss.idx];   // the curse word covers the hex's own word while the rune is here
-      const el = document.createElement('div');
-      el.className = 'lbl rune';
-      labelsEl.appendChild(el);
-      t.label = el; choices.push(t);
-      continue;
-    }
     const special = t.type !== 'plain' || !!shadeAt(t.q, t.r);
     // headwind: keep going straight and the word ahead gets longer
     const windy = i === lastDir && sameDir >= 2;
@@ -1380,7 +1374,6 @@ function positionLabels() {
     if (t.label.classList.contains('shade') !== sh) t.label.classList.toggle('shade', sh);
     const bc = !!beacon && beacon.tile === t;
     if (t.label.classList.contains('beacon') !== bc) t.label.classList.toggle('beacon', bc);
-    if (t.label.classList.contains('doom') !== !!t.doom) t.label.classList.toggle('doom', !!t.doom);
   }
   // near-player HUD: sits just below the ring of word labels, where your eyes already are
   const near = $('#near'), btag = $('#btag'), comp = $('#compass');
@@ -1390,11 +1383,9 @@ function positionLabels() {
   const sent = $('#sentence');
   if (bossActive() && state === 'play') { sent.style.left = px + 'px'; sent.style.top = (py - 112) + 'px'; }
 
-  // one objective marker: the boss rune during a fight, otherwise the beacon
+  // objective marker for the beacon (hidden during a Warden fight)
   let tgt = null;
-  if (state === 'play' && bossActive() && boss.rune && boss.intro <= 0 && !boss.finishing) {
-    tgt = { tile: boss.rune, text: '⚔ ' + boss.words[boss.idx], low: false, rune: true };
-  } else if (state === 'play' && beacon && !boss) {
+  if (state === 'play' && beacon && !boss) {
     tgt = { tile: beacon.tile, text: `★ BONUS ${Math.ceil(beacon.time)}s${beaconChain ? ' · ×' + (beaconChain + 1) : ''}`, low: beacon.time < 4, rune: false };
   }
   if (tgt) {
@@ -1560,98 +1551,70 @@ function startBoss() {
   const pos = new THREE.Vector3(P.x - 4.6, Math.max(P.y, 0) + 2.4, P.z - 4.6);
   w.g.position.copy(pos); w.g.position.y -= 14;
   scene.add(w.g);
-  boss = { ...w, words, idx: 0, pos, intro: 2.8, rise: 0, slamT: 3, doomed: [], doomT: 0, slamAnim: 0, flash: 0, recoil: 0, checkT: 1,
-    rune: null, runeMark: null, bolts: [], finishing: false, dying: 0, damaged: false, errors0: errors, level: wardenLevel };
-  banner('THE WARDEN' + (wardenLevel ? ' ' + 'I'.repeat(wardenLevel + 1) : ''), 'land on its curse, word by word');
+  boss = { ...w, words, idx: 0, typed: '', pos, intro: 2.8, rise: 0, slamAnim: 0, flash: 0, recoil: 0, attack: 1, attackMax: 1,
+    bolts: [], finishing: false, dying: 0, damaged: false, errors0: errors, level: wardenLevel };
+  banner('THE WARDEN' + (wardenLevel ? ' ' + 'I'.repeat(wardenLevel + 1) : ''), 'type its curse to break it');
   sfx.roar(); shakeAmt = 0.6;
-  placeRune(); runeMaybeAdjacent();
+  // the fight happens where you stand: no hopping, the ground holds still
+  buffer = ''; player.pending = null; clearChoices();
+  resetAttack();
   renderSentence();
-  player.fuse = player.fuseMax;
 }
 
-function placeRune() {
-  const b = boss;
-  if (b.runeMark) { b.runeMark.parent?.remove(b.runeMark); b.runeMark = null; }
-  b.rune = null;
-  let cands = reachableTiles(4).filter(([t, d]) => d >= 2 && !t.doom);
-  if (!cands.length) cands = reachableTiles(8).filter(([t]) => !t.doom);
-  if (!cands.length) return;
-  const close = cands.filter(([, d]) => d <= 3);
-  const pool = close.length ? close : cands;
-  const [t] = pool[Math.random() * pool.length | 0];
-  b.rune = t;
-  const m = new THREE.Group();
-  const beam = new THREE.Mesh(beamGeo, runeBeamMat); beam.scale.set(0.8, 0.5, 0.8);
-  const shard = new THREE.Mesh(runeGeo, wardenGlowMat); shard.position.y = 1.3; shard.castShadow = true;
-  const ring = new THREE.Mesh(haloGeo, wardenGlowMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.06;
-  m.add(beam, shard, ring); m.userData = { shard, ring };
-  t.g.add(m); b.runeMark = m;
+// Time to finish the current word before the Warden slams; adapts to your pace like everything else.
+function attackTime() {
+  const w = boss.words[boss.idx] || 'word';
+  return (1.6 + w.length / pace * 1.5) * (1 + gentle() * 2) * Math.max(0.7, 1 - boss.level * 0.08) / Math.pow(tide(), 0.4);
 }
-function runeMaybeAdjacent() {
-  const r = boss && boss.rune;
-  if (r && hdist(r.q, r.r, player.q, player.r) === 1 && !player.falling) { buffer = ''; assignWords(); }
-}
+function resetAttack() { boss.attackMax = attackTime(); boss.attack = boss.attackMax; }
 
 function renderSentence() {
   const el = $('#sentence');
   if (!bossActive() || state !== 'play') { el.classList.add('hidden'); return; }
   const b = boss;
   el.classList.remove('hidden');
-  el.innerHTML = `<div class="who">THE WARDEN${b.level ? ' ' + 'I'.repeat(b.level + 1) : ''}</div>` +
-    `<div class="ws">${b.words.map((w, i) => `<span class="${i < b.idx ? 'done' : i === b.idx ? 'cur' : ''}">${w}</span>`).join('')}</div>` +
-    `<div class="hp"><i style="width:${100 * (1 - b.idx / b.words.length)}%"></i></div>`;
+  const ws = b.words.map((w, i) => {
+    if (i < b.idx) return `<span class="done">${w}</span>`;
+    if (i > b.idx) return `<span>${w}</span>`;
+    const t = b.typed;
+    return `<span class="cur"><span class="d">${t}</span><span class="n">${w[t.length] || ''}</span>${w.slice(t.length + 1)}</span>`;
+  }).join('');
+  el.innerHTML = `<div class="who">THE WARDEN${b.level ? ' ' + 'I'.repeat(b.level + 1) : ''}</div><div class="ws">${ws}</div>` +
+    `<div class="hp"><i style="width:${100 * (1 - b.idx / b.words.length)}%"></i></div><div class="atk"><i id="atkbar"></i></div>`;
 }
 
-function bossHit(t) {
-  const b = boss;
-  b.idx++;
-  const final = b.idx >= b.words.length;
-  if (b.runeMark) { b.runeMark.parent?.remove(b.runeMark); b.runeMark = null; }
-  b.rune = null;
-  const pts = Math.round(200 * b.idx * multiplier() * paceBonus()); score += pts;
-  popup('⚔ +' + pts, new THREE.Vector3(t.x, topOf(t) + 1.8, t.z), 'combo');
+function bossType(ch) {
+  const b = boss, w = b.words[b.idx];
+  if (w[b.typed.length] !== ch) { typeError(); return; }
+  b.typed += ch; correct++; logKey();
+  sfx.key(b.typed.length - 1);
+  if (b.typed === w) bossWord(); else renderSentence();
+}
+
+function bossWord() {
+  const b = boss, w = b.words[b.idx];
+  const sb = speedBonus(recordWord(w.length));
+  const pts = Math.max(1, Math.round(w.length * 20 * multiplier() * sb));
+  score += pts; streak++; maxStreak = Math.max(maxStreak, streak);
+  b.idx++; b.typed = ''; wordT0 = playTime;
+  const P = player.g.position;
+  popup('⚔ +' + pts + (sb >= 1.4 ? ' ⚡' : ''), P.clone().setY(P.y + 1.8), 'combo');
   const bolt = new THREE.Mesh(boltGeo, boltMat);
-  bolt.position.set(t.x, topOf(t) + 0.6, t.z); scene.add(bolt);
+  bolt.position.set(P.x, P.y + 0.6, P.z); scene.add(bolt);
+  const final = b.idx >= b.words.length;
   b.bolts.push({ m: bolt, from: bolt.position.clone(), t: 0, final });
-  sfx.bolt();
-  if (final) { b.finishing = true; undoom(); }
-  else { placeRune(); runeMaybeAdjacent(); }
-  renderSentence();
+  sfx.bolt(); player.squash = 1;
+  if (final) b.finishing = true; else resetAttack();   // each word staggers it and buys a fresh window
+  renderSentence(); hud();
 }
 
-function undoom() {
-  for (const t of boss.doomed) { t.doom = false; if (t.state === 'solid') t.topMat.color.copy(t.baseColor); }
-  boss.doomed = [];
-}
-
-function windup() {
-  const b = boss, pt = player.tile;
-  const targets = [];
-  if (pt && pt.state === 'solid' && pt !== b.rune && pt.type !== 'stone') targets.push(pt);
-  const ns = DIRS.map(([dq, dr]) => tiles.get(key(player.q + dq, player.r + dr)))
-    .filter(t => t && t.state === 'solid' && t !== b.rune && t.type !== 'stone').sort(() => Math.random() - 0.5);
-  // always leave at least one neighbor standing
-  targets.push(...ns.slice(0, Math.max(0, Math.min(ns.length - 1, 2 + b.level))));
-  for (const t of targets) t.doom = true;
-  b.doomed = targets;
-  b.doomT = Math.max(0.9, hopTime() * 1.2 + 0.4 - b.level * 0.1);   // always enough time to hop clear at your pace
-  sfx.windup();
-}
-
-function resolveSlam() {
-  const b = boss;
-  for (const t of b.doomed) {
-    t.doom = false;
-    if (t.state !== 'solid') continue;
-    burst(new THREE.Vector3(t.x, topOf(t) + 0.2, t.z), 0xff3b6b, 14, 4, 3);
-    if (t === player.tile && !player.falling) { player.hop = null; player.pending = null; player.rig.rotation.x = 0; fallOff(); }
-    else startFall(t);
-  }
-  b.doomed = [];
-  b.slamT = Math.max(hopTime() * 2.2, hopTime() * 4 + 1 - b.level * 0.4 - b.idx * 0.15) / Math.sqrt(tide());
-  b.slamAnim = 1;
-  shakeAmt = Math.max(shakeAmt, 0.55);
-  sfx.slam();
+function bossSlam() {
+  const b = boss, P = player.g.position;
+  b.slamAnim = 1; shakeAmt = Math.max(shakeAmt, 0.7); sfx.slam();
+  burst(P.clone().setY(P.y + 0.2), 0xff3b6b, 24, 5, 3);
+  popup('SLAM!', P.clone().setY(P.y + 1.8), 'bad');
+  player.squash = 1.4;
+  if (loseHeart()) resetAttack();
 }
 
 function bigPop(text, col, size = 64) {
@@ -1684,6 +1647,7 @@ function bossDefeat() {
   burst(b.g.position.clone(), 0xff3b6b, 40, 6, 4);
   shakeAmt = 1; sfx.defeat();
   renderSentence();
+  assignWords(); player.fuseMax = computeFuse(); player.fuse = player.fuseMax;
   hud();
 }
 
@@ -1722,7 +1686,7 @@ function updateBoss(dt, ts) {
   b.rock.emissiveIntensity = b.flash * 0.9;
   b.g.lookAt(P.x, b.g.position.y - 1, P.z);
 
-  const winding = b.doomed.length > 0;
+  const winding = b.intro <= 0 && !b.finishing && b.attack < 1.2;   // fists rise as the slam nears
   b.slamAnim *= Math.exp(-dt * 4);
   for (const f of b.fists) {
     const s = f.userData.s;
@@ -1737,30 +1701,14 @@ function updateBoss(dt, ts) {
     m.rotation.x += dt * 2; m.rotation.y += dt * 3;
   }
   wardenGlowMat.emissiveIntensity = 1.4 + Math.sin(clock * (winding ? 25 : 3)) * 0.5;
-  if (b.runeMark) {
-    const u = b.runeMark.userData;
-    u.shard.rotation.y += dt * 3; u.shard.position.y = 1.3 + Math.sin(clock * 4) * 0.12;
-    u.ring.scale.setScalar(1 + (clock * 1.5 % 1) * 0.5);
-  }
-  // doomed tiles flash red and tremble
-  for (const t of b.doomed) if (t.state === 'solid') {
-    t.topMat.color.copy(t.baseColor).lerp(RED, 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(clock * 28)));
-    t.g.position.x = t.x + rand(-0.05, 0.05); t.g.position.z = t.z + rand(-0.05, 0.05);
-  }
 
   if (state !== 'play') return;
-  if (b.intro > 0) { b.intro -= dt; return; }
-  if (b.finishing) return;
-
-  if (!player.falling) {
-    b.checkT -= dt;
-    const lost = !b.rune || b.rune.state !== 'solid' || tiles.get(b.rune.k) !== b.rune;
-    const stranded = b.checkT <= 0 && !lost && !reachableTiles(8).some(([t]) => t === b.rune);
-    if (b.checkT <= 0) b.checkT = 1;
-    if (lost || stranded) { placeRune(); runeMaybeAdjacent(); }
-  }
-  if (winding) { b.doomT -= dt * ts; if (b.doomT <= 0) resolveSlam(); }
-  else if (!player.falling && !(player.hop && player.hop.drop)) { b.slamT -= dt * ts; if (b.slamT <= 0) windup(); }
+  if (b.intro > 0) { b.intro -= dt; if (b.intro <= 0) { wordT0 = playTime; resetAttack(); } return; }
+  if (b.finishing || player.falling) return;
+  b.attack -= dt * ts;
+  const bar = $('#atkbar');
+  if (bar) { const k = clamp(b.attack / b.attackMax, 0, 1); bar.style.width = (k * 100) + '%'; bar.classList.toggle('low', k < 0.3); }
+  if (b.attack <= 0) bossSlam();
 }
 
 /* ================================================================
@@ -2029,7 +1977,6 @@ function land() {
   if (wasDrop) return;
   if (t.item) collect(t);
   if (beacon && beacon.tile === t) reachBeacon(t);
-  if (bossActive() && boss.rune === t) bossHit(t);
   if (!boss && hops >= bossNext) startBoss();
   const s = shadeAt(t.q, t.r);
   if (s) {
@@ -2112,7 +2059,7 @@ function respawn() {
   }
   // clear nearby shades and pending slams for fairness
   for (const s of [...shades]) if (hdist(s.q, s.r, q, r) <= 2) removeShade(s);
-  if (bossActive()) { undoom(); boss.slamT = Math.max(boss.slamT, 2.5); }
+  if (bossActive()) resetAttack();
   player.falling = false;
   player.tile = t;
   player.g.position.set(t.x, 10, t.z);
@@ -2293,12 +2240,17 @@ addEventListener('keydown', e => {
     }
     return;
   }
-  if (e.key === 'Backspace') { e.preventDefault(); buffer = buffer.slice(0, -1); renderLabels(); return; }
+  if (e.key === 'Backspace') {
+    e.preventDefault();
+    if (bossActive()) { boss.typed = boss.typed.slice(0, -1); renderSentence(); } else { buffer = buffer.slice(0, -1); renderLabels(); }
+    return;
+  }
   if (e.key.length !== 1) return;
   const ch = e.key.toLowerCase();
   if (ch < 'a' || ch > 'z') return;
   e.preventDefault();
   if (player.falling || player.pending || (player.hop && player.hop.drop)) return;
+  if (bossActive()) { if (boss.intro <= 0 && !boss.finishing) bossType(ch); return; }
   const cand = buffer + ch;
   const live = choices.filter(t => t.state === 'solid' && t.shown);
   const matches = live.filter(t => t.shown.startsWith(cand));
@@ -2384,7 +2336,7 @@ function update(dt) {
       player.rig.scale.set(1 + 0.25 * s, 1 - 0.3 * s + bob, 1 + 0.25 * s);
 
       if (playing) {
-        let burn = (choices.length ? 1 : 4) * ts * (bossActive() && boss.intro > 0 ? 0 : 1)
+        let burn = (choices.length ? 1 : 4) * ts * (bossActive() ? 0 : 1)   // the ground holds still while you fight
           * (buffer ? 1 - gentle() : 1);   // beginners: the ground waits while you're mid-word
         if (t.type === 'stone' && player.rest > 0) { player.rest -= dt; burn = 0; }   // resting stone: time stands still for a while
         player.fuse -= dt * burn;
@@ -2430,7 +2382,7 @@ function update(dt) {
   }
 
   // ---- fuse ring
-  if (playing && player.tile && !player.hop && !player.falling) {
+  if (playing && player.tile && !player.hop && !player.falling && !bossActive()) {
     const resting = player.tile.type === 'stone' && player.rest > 0;
     const p = resting ? player.rest / 8 : clamp(player.fuse / player.fuseMax, 0, 1);
     ring.visible = true;
