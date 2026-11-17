@@ -291,8 +291,8 @@ const speedBonus = cps => clamp(Math.pow(cps * 12 / 40, 1.2), 0.3, 4); // 40 WPM
 const paceBonus = () => speedBonus(pace);
 function recordWord(len) {
   const dt = Math.max(0.15, playTime - wordT0);
-  const cps = Math.min(len / dt, pace * 2.5 + 1);
-  const k = paceWords < 8 ? 0.35 : (cps > pace ? 0.3 : 0.05);
+  const cps = Math.min(len / dt, pace * 1.6 + 0.5);              // ignore freak bursts
+  const k = paceWords < 8 ? 0.35 : (cps > pace ? 0.15 : 0.08);   // settle to your real average, not your best word
   pace = clamp(pace + (cps - pace) * k, PACE_MIN, PACE_MAX);
   paceWords++; peakPace = Math.max(peakPace, pace);
   return cps;
@@ -1489,10 +1489,12 @@ async function submitRun() {
    GAME FLOW
    ================================================================ */
 function computeFuse() {
-  const minLen = choices.length ? Math.min(...choices.map(c => c.word.length)) : 4;
+  // Sized for the word you'll actually pick (you choose by direction, not length), plus a
+  // second to look around and decide. Fast typists get room to think, not just to type.
+  const avgLen = choices.length ? choices.reduce((a, c) => a + c.word.length, 0) / choices.length : 5;
   const warm = paceWords < 8 ? 1.5 : 1;   // gentle warm-up while we learn your speed
   const kind = 1 + clamp((30 - wpmOf(pace)) / 30, 0, 0.4);   // extra slack for beginners (<30 WPM)
-  return (0.45 + minLen / pace * 1.25) * warm * kind / Math.pow(tide(), 0.7);
+  return (1.0 + avgLen / pace * 1.4) * warm * kind / Math.pow(tide(), 0.6);
 }
 
 function startHop(t) {
@@ -1578,8 +1580,13 @@ function requestHop(t) {
 }
 
 function typeError() {
-  errors++; breakStreak();
-  player.fuse = Math.max(0.05, player.fuse - 0.25);
+  errors++;
+  // a typo costs half your streak (not all of it) and no time
+  const lost = Math.ceil(streak / 2);
+  if (lost) {
+    streak -= lost;
+    if (lost >= 3) { const P = player.g.position; popup(`−${lost} streak`, P.clone().setY(P.y + 1.8), 'bad'); }
+  }
   sfx.err();
   for (const t of choices) if (t.label) { t.label.classList.remove('err'); void t.label.offsetWidth; t.label.classList.add('err'); }
   hud();
