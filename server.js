@@ -113,14 +113,14 @@ async function migrate() {
 }
 
 // Boards list every run, so the same initials can appear more than once.
-async function board(scope, cls, date) {
+async function board(scope, cls, date, limit = 10) {
   const where = [], args = [];
   if (scope === 'today') { args.push(date); where.push(`daily_date = $${args.length}`); }
   if (cls) { args.push(cls); where.push(`speed_class = $${args.length}`); }
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const [{ rows }, { rows: [{ n }] }] = await Promise.all([
     db.query(`SELECT id::text, initials, score, hat, peak_wpm, hops, speed_class FROM runs ${w}
-              ORDER BY score DESC, created_at ASC LIMIT 10`, args),
+              ORDER BY score DESC, created_at ASC LIMIT ${Math.min(100, Math.max(1, limit | 0))}`, args),
     db.query(`SELECT count(*)::int AS n FROM runs ${w}`, args)]);
   return { rows, count: n };
 }
@@ -160,7 +160,14 @@ async function api(req, res, url) {
   if (route === 'GET /api/board') {
     const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'today';
     const cls = CLASSES.some(([c]) => c === url.searchParams.get('cls')) ? url.searchParams.get('cls') : null;
-    return send(res, 200, { date: today(), ...(await board(scope, cls, today())) });
+    const limit = +url.searchParams.get('limit') || 10;
+    return send(res, 200, { date: today(), ...(await board(scope, cls, today(), limit)) });
+  }
+
+  // The top three runs' hop paths, replayed as ghosts in other players' runs.
+  if (route === 'GET /api/ghosts') {
+    const { rows } = await db.query(`SELECT initials, hat, score, log->'path' AS path FROM runs ORDER BY score DESC, created_at ASC LIMIT 3`);
+    return send(res, 200, { ghosts: rows.map(r => ({ initials: r.initials, hat: r.hat, score: r.score, path: (r.path || []).slice(0, 1200) })) });
   }
 
   if (route === 'POST /api/submit') {

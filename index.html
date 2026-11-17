@@ -201,6 +201,10 @@
   #hud.hidden { opacity: 0; }
   .tl { position: absolute; top: 18px; left: 22px; }
   .tr { position: absolute; top: 58px; right: 22px; text-align: right; }
+  #rival { margin-top: 3px; font-size: 12px; } #rival b { color: var(--next); }
+  .ghostTag { position: absolute; transform: translate(-50%, -100%); font: 800 12px 'JetBrains Mono', monospace; color: rgba(255,255,255,.75);
+    background: rgba(16,10,38,.45); padding: 1px 6px; border-radius: 6px; pointer-events: none; letter-spacing: .06em; }
+  body.mini .ghostTag { display: none; }
   #corner { position: fixed; top: 12px; right: 14px; display: flex; gap: 8px; z-index: 20; }
   #corner button { width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255,255,255,.18); background: rgba(16,10,38,.7);
     color: #fff; font-size: 17px; cursor: pointer; padding: 0; position: relative; transition: transform .12s, background .12s; }
@@ -279,7 +283,7 @@
 <div id="labels"><div id="picker" class="hidden"></div><div id="spirePtr" class="hidden"><span>➤</span><em>🗼</em></div><div id="sentence" class="hidden"></div><div id="btag" class="hidden"></div><div id="compass" class="hidden"><span>➤</span></div></div>
 <div id="pops"></div>
 <div id="hud" class="hidden">
-  <div class="tl"><div class="score" id="score">0</div><div class="sub">BEST <span id="best">0</span></div></div>
+  <div class="tl"><div class="score" id="score">0</div><div class="sub">BEST <span id="best">0</span></div><div class="sub" id="rival"></div></div>
   <div id="near" class="t0">
     <div><div id="tip"></div></div>
     <div class="multi"><span id="hearts"></span><span id="combo">×1</span><div class="cbar"><i id="cbar"></i></div></div>
@@ -2389,7 +2393,76 @@ function updateBoss(dt, ts) {
    HUD / FX
    ================================================================ */
 const multiplier = () => Math.min(8, 1 + Math.floor(streak / 6));
+/* ================================================================
+   RIVALS & GHOSTS — the next score to beat sits by your score, passing
+   someone is a moment, and the top three runs hop along as ghosts.
+   ================================================================ */
+let ladder = [], passedIdx = -1, ghosts = [];
+function loadRivals() {
+  ladder = []; passedIdx = -1;
+  if (!NET.board) return;
+  api('/api/board?scope=all&limit=100').then(b => { ladder = b.rows.map(r => ({ initials: r.initials, score: r.score })); passedIdx = ladder.length; }).catch(() => {});
+  api('/api/ghosts').then(g => spawnGhosts(g.ghosts || [])).catch(() => {});
+}
+function updateRival() {
+  const el = $('#rival'); if (!el) return;
+  if (!ladder.length) { el.textContent = ''; return; }
+  let above = ladder.length;   // how many scores are still above yours
+  while (above > 0 && ladder[above - 1].score <= score) above--;
+  if (above < passedIdx && state === 'play' && score > 0) {   // passed someone just now
+    const who = ladder[above];
+    bigPop(above === 0 ? '👑 #1!' : `PASSED ${who.initials}!`, above === 0 ? '#ffd23f' : '#7dffb0', above === 0 ? 64 : 48);
+    [0, 4, 7, 12].forEach((n, i) => tone(784 * 2 ** (n / 12), 0.16, 'triangle', 0.06, 0, i * 0.05));
+  }
+  passedIdx = above;
+  if (above === 0) { el.innerHTML = '👑 <b>#1</b>'; return; }
+  const next = ladder[above - 1];
+  el.innerHTML = `#${above + 1} ▸ ${next.initials} in <b>${(next.score - score + 1).toLocaleString()}</b>`;
+}
+const GHOST_TINT = [0xffd23f, 0xd8e2ff, 0xe0a070];
+function spawnGhosts(list) {
+  clearGhosts();
+  list.forEach((g, i) => {
+    if (!g.path || g.path.length < 3) return;
+    const grp = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.36, 20, 14), new THREE.MeshStandardMaterial({ color: GHOST_TINT[i], transparent: true, opacity: .32, emissive: GHOST_TINT[i], emissiveIntensity: .35, depthWrite: false }));
+    body.position.y = 0.36; grp.add(body);
+    if (g.hat && ITEM[g.hat]) {
+      const hat = buildItem(g.hat);
+      hat.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = .4; o.material.depthWrite = false; o.castShadow = false; } });
+      grp.add(hat);
+    }
+    scene.add(grp);
+    const tag = document.createElement('div'); tag.className = 'ghostTag'; tag.textContent = g.initials; labelsEl.appendChild(tag);
+    ghosts.push({ g: grp, tag, path: g.path, i: 0, done: false });
+  });
+}
+function clearGhosts() { for (const gh of ghosts) { scene.remove(gh.g); gh.tag.remove(); } ghosts = []; }
+function updateGhosts() {
+  const now = playTime * 1000, show = state === 'play' && !mini;
+  for (const gh of ghosts) {
+    const p = gh.path;
+    while (gh.i < p.length - 1 && p[gh.i + 1][0] <= now) gh.i++;
+    const a = p[gh.i], b = p[gh.i + 1];
+    if (!b && now - a[0] > 1500) gh.done = true;
+    const pa = hx(a[1], a[2]);
+    let x = pa.x, z = pa.z, y = 0;
+    if (b && !b[3]) {   // mid-hop toward the next hex (respawns just appear)
+      const k = clamp((now - a[0]) / Math.min(220, b[0] - a[0]), 0, 1);
+      if (k > 0 && (b[0] - now) < 220) { const pb = hx(b[1], b[2]); const u = 1 - (b[0] - now) / 220; x = pa.x + (pb.x - pa.x) * clamp(u, 0, 1); z = pa.z + (pb.z - pa.z) * clamp(u, 0, 1); y = Math.sin(Math.PI * clamp(u, 0, 1)) * 0.9; }
+    }
+    const tile = tiles.get(key(a[1], a[2]));
+    const base = tile && tile.state === 'solid' ? topOf(tile) : 0.15;
+    gh.g.position.set(x, base + y + Math.sin(clock * 3 + gh.i) * 0.05, z);
+    const vis = show && !gh.done && now >= p[0][0];
+    gh.g.visible = vis;
+    const [sx, sy] = project(x, base + y + 1.05, z);
+    gh.tag.style.display = vis ? '' : 'none'; gh.tag.style.left = sx + 'px'; gh.tag.style.top = sy + 'px';
+  }
+}
+
 function hud() {
+  updateRival();
   $('#score').textContent = score.toLocaleString();
   $('#best').textContent = Math.max(best, score).toLocaleString();
   const m = multiplier();
@@ -3537,6 +3610,7 @@ function startGame() {
   curTier = 0; shownStreak = -1;
   runKills = 0; runFlawless = 0; runMaxTier = 0; showcase = false;
   clearCompanions(); loreLive.clear();
+  clearGhosts();
   if (mini) { scene.remove(mini.root); mini.cleanup?.(); mini = null; document.body.classList.remove('mini'); $('#miniHud').innerHTML = ''; $('#miniLabels').innerHTML = ''; }
   giftTile = null; lastMiniAt = 0;
   powers = {}; wardCharges = 0; picking = null; pendingPowers = 0; document.body.classList.remove('picking'); renderPicker();
@@ -3549,6 +3623,7 @@ function startGame() {
   worldSeed = (Math.random() * 2 ** 32) >>> 0;   // a fresh island every run
   resetWorld();
   runLog = { path: [], keys: [] }; lastKeyMs = 0; post = null; NET.token = null;
+  loadRivals();
   if (NET.board) api('/api/start', {}).then(r => {
     NET.token = r.token; NET.date = r.date;
   }).catch(() => {});
@@ -3997,6 +4072,7 @@ function update(dt) {
   updateSpire(frozen ? 0 : dt);
   updateCompanions(frozen ? 0 : dt);
   updatePet(frozen ? 0 : dt);
+  updateGhosts();
   positionLabels();
   if (playing && ((clock * 4) | 0) !== ((clock - dt) * 4 | 0)) hud();
 }
