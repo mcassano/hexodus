@@ -2566,7 +2566,7 @@ function startHop(t) {
   player.jump = 0;
   const span = from ? hdist(from.q, from.r, t.q, t.r) : 1;
   player.hop = span > 1
-    ? { from: player.g.position.clone(), t: 0, dur: 0.16 + span * 0.13, h: 0.45, bridge: true }   // across a bridge
+    ? { from: player.g.position.clone(), t: 0, dur: 0.45 + span * 0.35, h: 0.42, bridge: true, bounces: span + 1, bi: 0 }   // a few bounces across a bridge: a little breather
     : { from: player.g.position.clone(), t: 0, dur: 0.2, h: 1.1 + curTier * 0.15, flip: curTier >= 5 || (curTier >= 3 && hops % 3 === 0) };
   player.face = Math.atan2(t.x - player.g.position.x, t.z - player.g.position.z);
   player.tile = t; player.q = t.q; player.r = t.r;
@@ -2956,11 +2956,16 @@ function update(dt) {
       const h = player.hop;
       h.t = Math.min(1, h.t + dt / h.dur);
       const t = player.tile;
-      const k = h.drop ? h.t * h.t : easeInOut(h.t);
+      const k = h.drop ? h.t * h.t : h.bridge ? h.t : easeInOut(h.t);
       P.x = h.from.x + (t.x - h.from.x) * k;
       P.z = h.from.z + (t.z - h.from.z) * k;
-      P.y = h.from.y + (topOf(t) - h.from.y) * k + Math.sin(Math.PI * h.t) * h.h;
-      const s = Math.sin(Math.PI * h.t);
+      const arc = h.bridge ? Math.abs(Math.sin(Math.PI * h.t * h.bounces)) : Math.sin(Math.PI * h.t);
+      P.y = h.from.y + (topOf(t) - h.from.y) * k + arc * h.h;
+      if (h.bridge) {   // squash at each plank touchdown, with a soft step
+        const bi = Math.floor(h.t * h.bounces);
+        if (bi !== h.bi && h.t < 0.98) { h.bi = bi; tone(180 + bi * 40, 0.07, 'sine', 0.05, 0.7); }
+      }
+      const s = h.bridge ? arc * 2 - 1 : arc;
       player.rig.scale.set(1 - 0.12 * s, 1 + 0.25 * s, 1 - 0.12 * s);
       if (h.flip) player.rig.rotation.x = Math.PI * 2 * easeInOut(h.t);
       if (h.t >= 1) land();
