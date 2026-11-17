@@ -2489,7 +2489,6 @@ function renderBoard(extra = '') {
 async function submitRun() {
   const p = post;
   p.stage = 'posting'; p.error = null; renderPost();
-  safeSet('hextyper-initials', p.letters);
   try {
     p.result = await api('/api/submit', { token: NET.token, initials: p.letters, ...p.stats });
     NET.token = null; NET.boardData = { rows: p.result.rows, count: p.result.count, today: p.result.today };
@@ -3403,7 +3402,7 @@ function gameOver() {
   const spiresReached = spireLeg;   // read before the showcase resets the world
   const stats = { score, hops, peakWpm: Math.min(250, wpmOf(peakPace)), avgWpm: Math.min(250, wpm), accuracy: acc, kills: runKills,
     hat: wardrobe.equip.head || null, durationMs: Math.round(playTime * 1000), log: runLog };
-  post = NET.board && NET.token && score > 0 ? { stage: 'initials', letters: safeGet('hextyper-initials') || '', stats } : null;
+  post = NET.board && NET.token && score > 0 ? { stage: 'initials', letters: '', stats } : null;   // initials always start blank, cursor on the first letter
 
   setTimeout(() => {
     if (state !== 'over') return;
