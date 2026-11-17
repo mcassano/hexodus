@@ -76,6 +76,7 @@
   #picker .cards { display: flex; gap: 12px; }
   #picker .card { width: 170px; background: rgba(16,10,38,.92); border: 2px solid rgba(255,255,255,.2); border-radius: 16px; padding: 12px 12px 10px;
     box-shadow: 0 10px 30px rgba(0,0,0,.45); transition: transform .12s, opacity .12s, border-color .12s; animation: cardin .35s ease-out backwards; }
+  #picker.settled .card { animation: none; }
   #picker .card:nth-child(2) { animation-delay: .07s; } #picker .card:nth-child(3) { animation-delay: .14s; }
   @keyframes cardin { from { opacity: 0; transform: translateY(20px) scale(.9); } }
   #picker .card.hot { border-color: var(--good); transform: scale(1.06); } #picker .card.dim { opacity: .35; }
@@ -1557,24 +1558,35 @@ function offerPowers() {
   renderPicker(); $('#picker').classList.add('guard');
   [0, 4, 7, 11].forEach((n, i) => tone(523 * 2 ** (n / 12), 0.3, 'sine', 0.05, 1, i * 0.07));
 }
+// Build the cards once when the picker opens (they slide in), then only update the typed letters.
 function renderPicker() {
   const el = $('#picker');
   if (!picking) { el.classList.add('hidden'); el.innerHTML = ''; return; }
   el.classList.remove('hidden');
   el.innerHTML = `<div class="ptitle">CHOOSE A POWER <span>· type its name</span></div><div class="cards">` + picking.cards.map(k => {
-    const p = POWERS[k], hit = picking.buf && k.startsWith(picking.buf), lv = powers[k] || 0;
-    return `<div class="card${hit ? ' hot' : picking.buf ? ' dim' : ''}" data-word="${k}"><div class="pi">${p.icon}</div><b>${p.name}${lv ? ` <small>${lv + 1}</small>` : ''}</b>` +
-      `<p>${p.desc}</p><div class="pw"><span class="d">${hit ? picking.buf : ''}</span>${k.slice(hit ? picking.buf.length : 0)}</div></div>`;
+    const p = POWERS[k], lv = powers[k] || 0;
+    return `<div class="card" data-word="${k}"><div class="pi">${p.icon}</div><b>${p.name}${lv ? ` <small>${lv + 1}</small>` : ''}</b>` +
+      `<p>${p.desc}</p><div class="pw"></div></div>`;
   }).join('') + `</div>`;
   const P = player.g.position, [px, py] = project(P.x, P.y, P.z);
   el.style.left = px + 'px'; el.style.top = (py - 70) + 'px';
+  el.classList.remove('settled'); setTimeout(() => el.classList.add('settled'), 600);   // slide in once, then hold still
+  updatePicker();
+}
+function updatePicker() {
+  if (!picking) return;
+  for (const card of $('#picker').querySelectorAll('.card')) {
+    const k = card.dataset.word, hit = !!picking.buf && k.startsWith(picking.buf);
+    card.classList.toggle('hot', hit); card.classList.toggle('dim', !!picking.buf && !hit);
+    card.querySelector('.pw').innerHTML = `<span class="d">${hit ? picking.buf : ''}</span>${k.slice(hit ? picking.buf.length : 0)}`;
+  }
 }
 function pickType(ch) {
   const cand = picking.buf + ch;
   if (!picking.cards.some(k => k.startsWith(cand))) { sfx.err(); return; }
   picking.buf = cand; sfx.key(cand.length - 1);
   const done = picking.cards.find(k => k === cand);
-  if (done) choosePower(done); else renderPicker();
+  if (done) choosePower(done); else updatePicker();
 }
 function choosePower(k) {
   powers[k] = (powers[k] || 0) + 1; questEvent('power');
@@ -3481,7 +3493,7 @@ addEventListener('keydown', e => {
   if (picking) {
     e.preventDefault();
     if (picking.guard > 0) return;
-    if (e.key === 'Backspace') { picking.buf = picking.buf.slice(0, -1); renderPicker(); }
+    if (e.key === 'Backspace') { picking.buf = picking.buf.slice(0, -1); updatePicker(); }
     else if (/^[a-zA-Z]$/.test(e.key)) pickType(e.key.toLowerCase());
     return;
   }
