@@ -47,6 +47,7 @@
   .lbl.bridge::before { content: '≡ '; color: #d9a66b; }
   .lbl.wind { border-style: dashed; border-color: #8fa6ff; } .lbl.wind::before { content: '» '; color: #8fa6ff; }
   .lbl.err { animation: shake .28s; }
+  .lbl.fogged { filter: blur(2.6px); opacity: .8; }
   .lbl.zap { border-color: #9dfcff; box-shadow: 0 0 16px rgba(157, 252, 255, .65); }
   .lbl.zap::after { content: ' ⚡'; color: #fff36b; }
   .lbl.rune { border-color: #ff3b6b; background: rgba(90, 8, 30, .92); box-shadow: 0 0 22px rgba(255, 59, 107, .75); --s: 1.08; }
@@ -1648,7 +1649,7 @@ function choosePower(k) {
   wordT0 = playTime;
   hud();
 }
-const inZap = (t, w) => shades.some(s => hdist(s.q, s.r, t.q, t.r) <= zapRange(w));
+const inZap = (t, w) => [...shades, ...critters].some(s => hdist(s.q, s.r, t.q, t.r) <= zapRange(w));
 const laserGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); laserGeo.rotateX(Math.PI / 2);   // unit beam along +z
 const lasers = [];
 function fireLaser(from, to) {
@@ -1668,9 +1669,12 @@ function updateLasers(dt) {
   }
 }
 function zapShades(dest, word) {
+  const hitC = critters.filter(c => hdist(c.q, c.r, dest.q, dest.r) <= zapRange(word));
   const hit = shades.filter(s => hdist(s.q, s.r, dest.q, dest.r) <= zapRange(word));
-  if (!hit.length) return;
+  if (!hit.length && !hitC.length) return;
   const P = player.g.position, from = P.clone().setY(P.y + 0.55);
+  for (const c of hitC) { fireLaser(from, c.g.position.clone()); zapCritter(c); }
+  if (!hit.length) { shakeAmt = Math.max(shakeAmt, 0.25); sfx.zap(1); return; }
   for (const s of hit) {
     fireLaser(from, s.g.position.clone());
     const pts = Math.round(400 * multiplier() * paceBonus());
@@ -1684,6 +1688,134 @@ function zapShades(dest, word) {
   sfx.zap(hit.length);
 }
 const maxShades = () => gentle() >= 0.5 ? 1 : Math.min(5, 1 + Math.floor(playTime / 60));
+
+/* ---------- More critters (all zappable):
+   🦝 Thief: grabs a nearby gem and runs. Never hurts you; zap it to win the gem back (double).
+   🌫 Fog: drifts toward you and blurs nearby words. Zap it to clear the air.
+   👥 Echo: follows your exact trail a few hops behind; dawdle and it catches you. ---------- */
+const critters = [];
+let critterTimer = 30;
+const CRIT_FORCE = new URLSearchParams(location.search).has('critters');   // ?critters: one every few seconds, for playtesting
+const maskMat = new THREE.MeshBasicMaterial({ color: 0x15101f }), whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+function critterY(q, r, lift) { const t = tiles.get(key(q, r)); return (t && t.state === 'solid' ? topOf(t) : 0.25) + lift; }
+function makeCritter(kind) {
+  const g = new THREE.Group();
+  if (kind === 'thief') {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 12), new THREE.MeshStandardMaterial({ color: 0x6b5a8a, roughness: .6 })); b.position.y = 0.27; b.castShadow = true; g.add(b);
+    const mask = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.05, 6, 20), maskMat); mask.position.y = 0.33; mask.rotation.x = Math.PI / 2; g.add(mask);
+    for (const sd of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), whiteMat); e.position.set(0.09 * sd, 0.34, 0.23); g.add(e); }
+    const sack = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), new THREE.MeshStandardMaterial({ color: 0xa87c4a })); sack.position.set(0, 0.35, -0.24); g.add(sack);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 6), new THREE.MeshStandardMaterial({ color: 0x3b2d55 })); tail.position.set(0, 0.18, -0.3); tail.rotation.x = -1.2; g.add(tail);
+  } else if (kind === 'fog') {
+    const m = new THREE.MeshStandardMaterial({ color: 0xf2f4ff, transparent: true, opacity: .5, depthWrite: false, roughness: 1 });
+    for (let i = 0; i < 6; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(rand(0.35, 0.6), 12, 10), m); p.position.set(rand(-0.5, 0.5), rand(0.4, 0.9), rand(-0.5, 0.5)); g.add(p); }
+  } else {   // echo: a translucent copy of you
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 14), new THREE.MeshStandardMaterial({ color: 0x9dfcff, transparent: true, opacity: .4, emissive: 0x3fc8ff, emissiveIntensity: .5, depthWrite: false }));
+    b.position.y = 0.34; g.add(b);
+    for (const sd of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3b6b })); e.position.set(0.12 * sd, 0.43, 0.29); g.add(e); }
+  }
+  scene.add(g);
+  return g;
+}
+function spawnCritter() {
+  const kinds = ['thief', 'fog', ...(gentle() < 0.5 && (playTime > 60 || CRIT_FORCE) ? ['echo'] : [])].filter(k => !critters.some(c => c.kind === k));
+  if (!kinds.length) return;
+  const kind = kinds[Math.random() * kinds.length | 0];
+  let q, r, extra = {};
+  if (kind === 'echo') {
+    const path = runLog.path.filter(p => !p[3]); if (path.length < 6) return;
+    const i = path.length - 5; [, q, r] = path[i]; extra = { trail: path.slice(i).map(p => [p[1], p[2]]), ti: 0 };
+  } else {
+    const ring = []; for (let dq = -5; dq <= 5; dq++) for (let dr = -5; dr <= 5; dr++) if (hdist(dq, dr, 0, 0) === 5) ring.push([player.q + dq, player.r + dr]);
+    [q, r] = ring[Math.random() * ring.length | 0];
+    if (kind === 'thief' && !nearestGem(q, r)) return;
+  }
+  const g = makeCritter(kind);
+  g.position.set(hx(q, r).x, critterY(q, r, kind === 'fog' ? 0.2 : 0), hx(q, r).z); g.scale.setScalar(0.01);
+  critters.push({ kind, q, r, g, from: g.position.clone(), anim: 1, step: 1, life: kind === 'fog' ? 26 : 40, born: 0, carrying: false, flee: 0, ...extra });
+  tip(kind, { thief: '🦝 A thief is after the gems! Zap it to win them back.', fog: '🌫 Fog blurs the words near it. Zap it away!', echo: '👥 An echo follows your trail. Keep moving, or zap it!' }[kind]);
+  tone(kind === 'thief' ? 700 : kind === 'fog' ? 200 : 330, 0.4, 'triangle', 0.03, kind === 'thief' ? 1.5 : 0.7);
+}
+function nearestGem(q, r) {
+  let best = null, bd = 99;
+  for (const t of tiles.values()) if (t.item && t.type === 'gem' && t.state === 'solid') { const d = hdist(q, r, t.q, t.r); if (d < bd && d <= 9) { bd = d; best = t; } }
+  return best;
+}
+function removeCritter(c, col) {
+  scene.remove(c.g); critters.splice(critters.indexOf(c), 1);
+  burst(c.g.position.clone().setY(c.g.position.y + 0.4), col, 20, 4, 2);
+}
+function zapCritter(c) {
+  const at = c.g.position.clone().setY(c.g.position.y + 1);
+  let pts = 300, msg = 'ZAP';
+  if (c.kind === 'thief' && c.carrying) { pts = 500; msg = '◆◆ GEMS BACK!'; }
+  else if (c.kind === 'fog') msg = 'CLEARED';
+  else if (c.kind === 'echo') msg = 'ECHO GONE';
+  pts = Math.round(pts * multiplier() * paceBonus()); score += pts; questEvent('zap'); R.shades++;
+  popup(`${msg} +${pts}`, at, 'combo');
+  removeCritter(c, c.kind === 'fog' ? 0xffffff : c.kind === 'echo' ? 0x9dfcff : 0x6b5a8a);
+}
+function stepCritter(c) {
+  if (c.kind === 'echo') {   // walk your exact trail, one hop at a time
+    c.trail = runLog.path.filter(p => !p[3]).map(p => [p[1], p[2]]).slice(-(c.trail.length + 8));
+    const idx = c.trail.findIndex(([q, r]) => q === c.q && r === c.r);
+    const next = c.trail[idx + 1] || c.trail[c.trail.length - 1];
+    return next;
+  }
+  if (c.kind === 'fog') {   // drift toward you
+    const opts = DIRS.map(([dq, dr]) => [c.q + dq, c.r + dr]).sort((a, b) => hdist(a[0], a[1], player.q, player.r) - hdist(b[0], b[1], player.q, player.r));
+    return Math.random() < 0.7 ? opts[0] : opts[Math.random() * 6 | 0];
+  }
+  // thief: to the nearest gem, then away from you
+  if (!c.carrying) {
+    const gem = nearestGem(c.q, c.r);
+    if (!gem) { c.carrying = true; c.flee = 0.01; }
+    else if (gem.q === c.q && gem.r === c.r) {
+      gem.g.remove(gem.item); gem.item = null; gem.type = 'plain'; c.carrying = true; c.flee = 0.01;
+      const gm = new THREE.Mesh(gemGeo, gemMat); gm.scale.setScalar(0.8); gm.position.y = 0.85; c.g.add(gm); c.gem = gm;
+      popup('the thief grabbed a gem!', c.g.position.clone().setY(c.g.position.y + 1), 'bad'); tone(900, 0.2, 'square', 0.03, 1.4);
+      return [c.q, c.r];
+    } else {
+      return DIRS.map(([dq, dr]) => [c.q + dq, c.r + dr]).sort((a, b) => hdist(a[0], a[1], gem.q, gem.r) - hdist(b[0], b[1], gem.q, gem.r))[0];
+    }
+  }
+  return DIRS.map(([dq, dr]) => [c.q + dq, c.r + dr]).sort((a, b) => hdist(b[0], b[1], player.q, player.r) - hdist(a[0], a[1], player.q, player.r))[Math.random() * 2 | 0];
+}
+function updateCritters(dt, ts) {
+  if (!bossActive() && !mini && playTime > (CRIT_FORCE ? 2 : 35)) { critterTimer -= dt * ts; if (critterTimer <= 0) { critterTimer = CRIT_FORCE ? rand(3, 5) : rand(25, 40); spawnCritter(); } }
+  for (const c of [...critters]) {
+    c.born = Math.min(1, c.born + dt * 2); c.life -= dt;
+    if (c.flee) c.flee += dt;
+    if (c.life <= 0 || (c.kind === 'thief' && c.flee > 9) || hdist(c.q, c.r, player.q, player.r) > 11) {
+      if (c.kind === 'thief' && c.carrying) popup('the thief got away…', c.g.position.clone().setY(c.g.position.y + 1), 'bad');
+      removeCritter(c, 0x8a7aa8); continue;
+    }
+    const pace = c.kind === 'thief' ? 0.75 : c.kind === 'fog' ? 2.6 : Math.max(0.8, hopTime() * 1.25);
+    c.step -= dt * ts;
+    if (c.step <= 0) {
+      c.step = pace;
+      const n = stepCritter(c);
+      if (n && (n[0] !== c.q || n[1] !== c.r)) { c.from.copy(c.g.position); c.q = n[0]; c.r = n[1]; c.anim = 0; }
+    }
+    if (c.anim < 1) c.anim = Math.min(1, c.anim + dt * ts / Math.min(0.4, pace * 0.6));
+    const lift = c.kind === 'fog' ? 0.2 : c.kind === 'echo' ? 0.1 : 0;
+    const to = tmp.set(hx(c.q, c.r).x, critterY(c.q, c.r, lift), hx(c.q, c.r).z);
+    c.g.position.lerpVectors(c.from, to, easeInOut(c.anim));
+    c.g.position.y += Math.sin(Math.PI * c.anim) * (c.kind === 'fog' ? 0.1 : 0.4) + (c.kind === 'fog' ? Math.sin(clock * 1.5) * 0.08 : 0);
+    c.g.scale.setScalar(easeOutBack(c.born) * (c.kind === 'fog' ? 1 + Math.sin(clock * 2) * 0.05 : 1));
+    if (c.kind === 'fog') c.g.rotation.y += dt * 0.3;
+    else c.g.rotation.y = Math.atan2(to.x - c.from.x, to.z - c.from.z) || c.g.rotation.y;
+    if (c.gem) c.gem.rotation.y += dt * 4;
+    // the echo catches you if you stand still on the trail
+    if (c.kind === 'echo' && c.q === player.q && c.r === player.r && c.anim > 0.6 && !player.hop && !player.falling && player.invuln <= 0) {
+      popup('THE ECHO CAUGHT YOU', player.g.position.clone().setY(player.g.position.y + 1.6), 'bad'); R.caught++;
+      removeCritter(c, 0x9dfcff);
+      if (wardCharges > 0) { wardCharges--; popup('🛡 BLOCKED', player.g.position.clone().setY(player.g.position.y + 2.2), 'time'); hud(); }
+      else if (!loseHeart()) return;
+    }
+  }
+}
+function clearCritters() { for (const c of critters) scene.remove(c.g); critters.length = 0; critterTimer = 30; }
 
 /* ================================================================
    PARTICLES & MOTES
@@ -2056,6 +2188,8 @@ function positionLabels() {
     if (t.label.classList.contains('shade') !== sh) t.label.classList.toggle('shade', sh);
     const tw = t === towardTile;   // the hop that gets you closest to the Spire
     if (t.label.classList.contains('toward') !== tw) t.label.classList.toggle('toward', tw);
+    const fogged = critters.some(c => c.kind === 'fog' && hdist(c.q, c.r, t.q, t.r) <= 1);
+    if (t.label.classList.contains('fogged') !== fogged) t.label.classList.toggle('fogged', fogged);
     const zp = !!t.shown && inZap(t, t.shown);   // this word's laser would reach a shade
     if (t.label.classList.contains('zap') !== zp) {
       t.label.classList.toggle('zap', zp);
@@ -3613,6 +3747,7 @@ function resetWorld() {
   for (const bf of bridgeFallers) scene.remove(bf.g);
   bridges.clear(); bridgeFallers.length = 0; partnerCache.clear();   // bridges depend on the day's seed
   for (const s of shades) scene.remove(s.g);
+  clearCritters();
   shades.length = 0;
   clearChoices(); labelsEl.querySelectorAll('.lbl').forEach(e => e.remove()); $('#pops').innerHTML = '';
   Object.assign(player, { q: 0, r: 0, hop: null, pending: null, falling: false, invuln: 0, squash: 0, face: 0.6 });
@@ -4033,6 +4168,8 @@ function update(dt) {
   // ---- beacon
   if (playing && !boss) updateBeacon(dt, ts);
   if (boss && !frozen) updateBoss(dt, ts);
+
+  if (playing) updateCritters(dt, ts);
 
   // ---- shades
   if (playing) {
