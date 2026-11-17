@@ -459,8 +459,6 @@ function makeItem(type) {
   return m;
 }
 
-const plankGeo = new THREE.BoxGeometry(0.3, 0.08, 1.75);
-const beamGeo2 = new THREE.BoxGeometry(1.9, 0.1, 0.12);
 const postGeo = new THREE.CylinderGeometry(0.045, 0.055, 0.5, 6);
 const ropeGeo = new THREE.CylinderGeometry(0.018, 0.018, 1.55, 5);
 const ropeMat = new THREE.MeshStandardMaterial({ color: 0xd9c08a, roughness: .9 });
@@ -477,25 +475,10 @@ const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: t
 
 function createTile(q, r, type = 'plain', opts = {}) {
   const { x, z } = hx(q, r);
-  const flat = opts.flat || type === 'bridge';
-  const baseY = flat ? 0 : (Math.floor(trng() * 3)) * 0.16;
+  const baseY = opts.flat ? 0 : (Math.floor(trng() * 3)) * 0.16;
   const g = new THREE.Group();
   let topMat;
-  if (type === 'bridge') {
-    // a plank bridge spanning the chasm, planks laid across the way you walk over it
-    topMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x9a6a3c).offsetHSL(0, 0, trand(-0.04, 0.04)), flatShading: true, roughness: .9 });
-    const deck = new THREE.Group(); deck.rotation.y = opts.angle || 0;
-    for (let i = -2; i <= 2; i++) {
-      const pl = new THREE.Mesh(plankGeo, topMat); pl.position.set(i * 0.34, -0.04, trand(-0.04, 0.04)); pl.rotation.y = trand(-0.04, 0.04);
-      pl.castShadow = pl.receiveShadow = true; deck.add(pl);
-    }
-    for (const zz of [-0.62, 0.62]) { const bm = new THREE.Mesh(beamGeo2, darkWood); bm.position.set(0, -0.14, zz); deck.add(bm); }
-    for (const zz of [-0.84, 0.84]) {
-      for (const xx of [-0.78, 0.78]) { const po = new THREE.Mesh(postGeo, darkWood); po.position.set(xx, 0.2, zz); po.castShadow = true; deck.add(po); }
-      const rope = new THREE.Mesh(ropeGeo, ropeMat); rope.rotation.z = Math.PI / 2; rope.position.set(0, 0.38, zz); deck.add(rope);
-    }
-    g.add(deck);
-  } else {
+  {
     const col = type === 'stone' ? new THREE.Color(0xa9aec6).offsetHSL(0, 0, trand(-0.03, 0.03)) : biomeColor(x, z);
     topMat = new THREE.MeshStandardMaterial({ color: col, flatShading: true, roughness: type === 'stone' ? .6 : .85 });
     const top = new THREE.Mesh(topGeo, topMat); top.receiveShadow = true; top.castShadow = true;
@@ -568,17 +551,105 @@ function createTile(q, r, type = 'plain', opts = {}) {
   return t;
 }
 
-// Winding chasms: zero-set bands of two warped sine fields. Where the bridge field crosses a band,
-// a plank bridge spans it instead. Returns 0 (ground), 1 (chasm) or 2 (bridge).
+// Winding chasms: zero-set bands of two warped sine fields. Returns 0 (ground) or 1 (chasm).
 const chasmField = (x, z) => Math.sin(x * 0.21 + NP[0] + 1.8 * Math.sin(z * 0.1 + NP[1])) + Math.sin(z * 0.19 + NP[2] + 1.8 * Math.sin(x * 0.12 + NP[3]));
 function chasmKind(x, z) {
-  if (Math.abs(chasmField(x, z)) >= 0.36) return 0;
-  return Math.sin(x * 0.55 + NP[1]) * Math.sin(z * 0.55 + NP[3]) > 0.2 ? 2 : 1;
+  return Math.abs(chasmField(x, z)) < 0.36 ? 1 : 0;
 }
-// planks run across the direction you walk over the bridge (the field's gradient)
-function bridgeAngle(x, z) {
-  const e = 0.3, gx = chasmField(x + e, z) - chasmField(x - e, z), gz = chasmField(x, z + e) - chasmField(x, z - e);
-  return -Math.atan2(gz, gx);
+const holeChance = (q, r) => Math.min(0.16, 0.07 + hdist(q, r, 0, 0) * 0.002);   // sparser farther out
+// Is there ground here on today's island? (mirrors ensureWorld, without building anything)
+function landAt(q, r) {
+  if (hdist(q, r, 0, 0) <= 2) return true;
+  const { x, z } = hx(q, r);
+  if (chasmKind(x, z)) return false;
+  return mulberry32(tileSeed(q, r))() >= holeChance(q, r);
+}
+
+/* ---------- Bridges: rare plank walkways straight across a chasm ----------
+   From a land hex, look along a direction: if 1-3 chasm hexes are followed by land, that's a crossing.
+   About one crossing in twelve gets a bridge (seeded, so it's the same for everyone). */
+const BRIDGE_CHANCE = 0.085;
+function crossing(q, r, d) {
+  const [dq, dr] = DIRS[d];
+  for (let k = 1; k <= 4; k++) {
+    const nq = q + dq * k, nr = r + dr * k;
+    if (landAt(nq, nr)) return k >= 2 ? { q: nq, r: nr, k } : null;
+    if (!chasmKind(hx(nq, nr).x, hx(nq, nr).z)) return null;   // a random hole, not a chasm: no bridge
+  }
+  return null;
+}
+const bridgeRoll = (q, r, d) => mulberry32(tileSeed(q, r) ^ Math.imul(d + 1, 0x9E3779B1))() < BRIDGE_CHANCE;
+const partnerCache = new Map();
+function bridgePartners(q, r) {   // far ends of bridges touching this hex
+  const k = key(q, r);
+  if (partnerCache.has(k)) return partnerCache.get(k);
+  const out = [];
+  if (landAt(q, r)) for (let c = 0; c < 3; c++) {
+    const fwd = crossing(q, r, c);                 // canonical: bridges are rolled from the end that looks along dirs 0-2
+    if (fwd && bridgeRoll(q, r, c)) out.push(fwd);
+    const back = crossing(q, r, c + 3);
+    if (back && bridgeRoll(back.q, back.r, c)) out.push(back);
+  }
+  partnerCache.set(k, out);
+  return out;
+}
+const bridges = new Map();      // "ka|kb" -> { a, b, g }
+const bridgeFallers = [];
+const bridgeKey = (a, b) => a.k < b.k ? a.k + '|' + b.k : b.k + '|' + a.k;
+const deckPlankGeo = new THREE.BoxGeometry(0.2, 0.07, 0.95);
+const deckWood = [0x9a6a3c, 0x8a5c32, 0xa87642].map(c => new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: .9 }));
+function buildBridge(a, b) {
+  const g = new THREE.Group();
+  const ax = a.x, az = a.z, ay = topOf(a), bx = b.x, bz = b.z, by = topOf(b);
+  const len = Math.hypot(bx - ax, bz - az), ang = Math.atan2(bz - az, bx - ax);
+  g.position.set(ax, 0, az); g.rotation.y = -ang;          // local +x runs from a to b
+  const start = 0.75, end = len - 0.75, n = Math.max(3, Math.round((end - start) / 0.26));
+  for (let i = 0; i <= n; i++) {
+    const u = start + (end - start) * i / n, f = u / len;
+    const sag = Math.sin(Math.PI * (u - start) / (end - start)) * 0.12;
+    const pl = new THREE.Mesh(deckPlankGeo, deckWood[i % 3]);
+    pl.position.set(u, ay + (by - ay) * f - 0.05 - sag, (i % 2 ? 0.02 : -0.02)); pl.rotation.y = (i % 3 - 1) * 0.04;
+    pl.castShadow = pl.receiveShadow = true; g.add(pl);
+  }
+  for (const zz of [-0.5, 0.5]) {
+    for (const u of [start - 0.05, end + 0.05]) {
+      const y = ay + (by - ay) * (u / len);
+      const po = new THREE.Mesh(postGeo, darkWood); po.position.set(u, y + 0.18, zz); po.castShadow = true; g.add(po);
+    }
+    const ys = ay + (by - ay) * (start / len) + 0.38, ye = ay + (by - ay) * (end / len) + 0.38;
+    const rope = new THREE.Mesh(ropeGeo, ropeMat);
+    const rl = Math.hypot(end - start, ye - ys);
+    rope.scale.y = rl / 1.55; rope.position.set((start + end) / 2, (ys + ye) / 2 - 0.08, zz);
+    rope.rotation.z = -Math.PI / 2 + Math.atan2(ye - ys, end - start); g.add(rope);
+  }
+  scene.add(g);
+  return g;
+}
+// Build bridges whose ends are both standing; collapse ones that lost an end.
+function syncBridges() {
+  for (const t of tiles.values()) {
+    if (t.state !== 'solid' || t.rise < 1) continue;
+    for (const p of bridgePartners(t.q, t.r)) {
+      const o = tiles.get(key(p.q, p.r));
+      if (!o || o.state !== 'solid' || o.rise < 1) continue;
+      const bk = bridgeKey(t, o);
+      if (!bridges.has(bk)) bridges.set(bk, { a: t, b: o, g: buildBridge(t, o) });
+    }
+  }
+}
+function collapseBridges(t) {
+  for (const [bk, br] of bridges) if (br.a === t || br.b === t) {
+    bridges.delete(bk);
+    bridgeFallers.push({ g: br.g, vy: 0, spin: rand(-0.6, 0.6) });
+  }
+}
+function bridgeChoices(t) {   // tiles you can reach over a bridge from t
+  const out = [];
+  for (const br of bridges.values()) {
+    const o = br.a === t ? br.b : br.b === t ? br.a : null;
+    if (o && o.state === 'solid' && tiles.get(o.k) === o) out.push(o);
+  }
+  return out;
 }
 
 function ensureWorld(cq, cr, safe = false) {
@@ -591,15 +662,12 @@ function ensureWorld(cq, cr, safe = false) {
       generated.add(k);
       trng = mulberry32(tileSeed(q, r));
       const d = hdist(q, r, cq, cr);
-      const holeP = Math.min(0.16, 0.07 + hdist(q, r, 0, 0) * 0.002);   // sparser farther out
       const isSafe = safe && d <= 2;
-      let type = 'plain', angle = 0;
+      let type = 'plain';
       if (!isSafe) {
         const { x, z } = hx(q, r);
-        const kind = chasmKind(x, z);
-        if (kind === 1) continue;
-        if (kind === 2) { type = 'bridge'; angle = bridgeAngle(x, z); }
-        else if (trng() < holeP) continue;
+        if (chasmKind(x, z)) continue;
+        if (trng() < holeChance(q, r)) continue;
       }
       if (!isSafe && type === 'plain') {
         const roll = trng();
@@ -608,7 +676,7 @@ function ensureWorld(cq, cr, safe = false) {
         else if (roll < 0.115) type = 'time';
         else if (roll < 0.123) type = 'heart';
       }
-      createTile(q, r, type, { flat: isSafe && d === 0, bare: isSafe && d === 0, angle });
+      createTile(q, r, type, { flat: isSafe && d === 0, bare: isSafe && d === 0 });
     }
   }
   trng = Math.random;
@@ -619,6 +687,7 @@ function ensureWorld(cq, cr, safe = false) {
 }
 
 function disposeTile(t) {
+  collapseBridges(t);
   scene.remove(t.g);
   t.topMat.dispose();
   if (t.label) { t.label.remove(); t.label = null; }
@@ -626,6 +695,7 @@ function disposeTile(t) {
 
 function startFall(t) {
   if (t.state === 'falling') return;
+  collapseBridges(t);
   t.state = 'falling'; t.vy = rand(-1, 0.5);
   t.spin = new THREE.Vector3(rand(-1.5, 1.5), rand(-1, 1), rand(-1.5, 1.5));
   if (tiles.get(t.k) === t) tiles.delete(t.k);
@@ -677,7 +747,7 @@ const ITEMS = [
   { slot: 'head', id: 'bunny', name: 'Bunny Ears', why: 'Hopped with the space bar 30 times', life: true, test: (r, L) => L.spaceHops >= 30 },
   { slot: 'head', id: 'flowers', name: 'Flower Crown', why: 'Rested on 3 stones in one run', test: r => r.stones >= 3 },
   { slot: 'head', id: 'chef', name: 'Chef Hat', why: 'Collected 8 gems in one run', test: r => r.gems >= 8 },
-  { slot: 'head', id: 'cowboy', name: 'Cowboy Hat', why: 'Crossed 6 bridges in one run', test: r => r.bridges >= 6 },
+  { slot: 'head', id: 'cowboy', name: 'Cowboy Hat', why: 'Crossed 3 bridges in one run', test: r => r.bridges >= 3 },
   { slot: 'head', id: 'headphones', name: 'Headphones', why: 'Played 10 runs', life: true, test: (r, L) => L.runs >= 10 },
   { slot: 'head', id: 'mushroom', name: 'Mushroom Cap', why: 'Played on 3 different days', life: true, test: (r, L) => L.days.length >= 3 },
   { slot: 'head', id: 'tophat', name: 'Top Hat', why: 'Hopped 100 times in one run', test: r => r.hops >= 100 },
@@ -1348,6 +1418,16 @@ function assignWords() {
     t.label = el;
     choices.push(t);
   }
+  const here = tiles.get(key(player.q, player.r));
+  if (here) for (const t of bridgeChoices(here)) {   // the far end of a bridge counts as a neighbour
+    if (choices.includes(t)) continue;
+    if (!t.word) t.word = wordFor(t, tierFor(true));
+    t.shown = t.word;
+    const el = document.createElement('div');
+    el.className = 'lbl bridge';
+    labelsEl.appendChild(el);
+    t.label = el; choices.push(t);
+  }
   wordT0 = playTime;
   renderLabels();
 }
@@ -1428,6 +1508,11 @@ function reachableTiles(maxD) {
       if (!t || t.state !== 'solid') continue;
       dist.set(k, d + 1); queue.push([nq, nr]);
       out.push([t, d + 1]);
+    }
+    const here = tiles.get(key(q, r));
+    if (here) for (const t of bridgeChoices(here)) {
+      if (dist.has(t.k)) continue;
+      dist.set(t.k, d + 1); queue.push([t.q, t.r]); out.push([t, d + 1]);
     }
   }
   return out;
@@ -1920,6 +2005,56 @@ async function submitRun() {
 }
 
 /* ================================================================
+   AREA CLEARED — boxed in with nowhere left to hop? That's an
+   accomplishment: a bonus, then you're whisked to fresh ground and
+   set down on a resting stone to catch your breath.
+   ================================================================ */
+let syncT = 0;
+function areaCleared() {
+  const from = player.tile, P = player.g.position;
+  const pts = Math.round(500 * multiplier() * paceBonus());
+  score += pts;
+  banner('AREA CLEARED!', '+' + pts.toLocaleString() + '  ·  off to fresh ground');
+  burst(P.clone().setY(P.y + 0.4), 0x8fe8ff, 40, 5, 6);
+  [0, 4, 7, 12, 16, 19].forEach((n, i) => tone(523 * 2 ** (n / 12), 0.25, 'sine', 0.06, 1.01, i * 0.06));
+  // pick a spot ~8 hexes away, preferring the way you were heading
+  const dirs = [0, 1, 2, 3, 4, 5].sort(() => Math.random() - 0.5);
+  if (heading) dirs.sort((a, b) => { const da = hx(...DIRS[a]), db = hx(...DIRS[b]); return (db.x * heading.x + db.z * heading.z) - (da.x * heading.x + da.z * heading.z); });
+  let target = null;
+  for (const d of dirs) {
+    const cq = player.q + DIRS[d][0] * 8, cr = player.r + DIRS[d][1] * 8;
+    ensureWorld(cq, cr);
+    let bestN = 2;
+    for (const t of tiles.values()) {
+      if (t.state !== 'solid' || t === from || hdist(t.q, t.r, cq, cr) > 3 || shadeAt(t.q, t.r)) continue;
+      const n = DIRS.filter(([dq, dr]) => tiles.get(key(t.q + dq, t.r + dr))?.state === 'solid').length;
+      if (n > bestN) { bestN = n; target = t; }
+    }
+    if (target) break;
+  }
+  if (from) startFall(from);
+  let t;
+  if (target) {   // set a resting stone down where you'll land
+    tiles.delete(target.k); disposeTile(target);
+    t = createTile(target.q, target.r, 'stone', { riseDur: 0.3, bare: true });
+    t.word = target.word;
+  } else {        // nowhere good: make a little island
+    const q = player.q + 8, r = player.r;
+    t = createTile(q, r, 'stone', { riseDur: 0.3, bare: true });
+    for (const [dq, dr] of DIRS) if (!tiles.get(key(q + dq, r + dr))) createTile(q + dq, r + dr, 'plain', { riseDur: 0.5 });
+  }
+  for (const s of [...shades]) if (hdist(s.q, s.r, t.q, t.r) <= 2) removeShade(s);
+  clearBeacon(); beaconCooldown = 2;
+  player.tile = t; player.q = t.q; player.r = t.r; player.pending = null; buffer = '';
+  player.g.position.set(t.x, 10, t.z);
+  player.hop = { from: player.g.position.clone(), t: 0, dur: 0.6, h: 0, drop: true };
+  logHop(t.q, t.r, true);
+  ensureWorld(t.q, t.r);
+  assignWords();
+  hud();
+}
+
+/* ================================================================
    GAME FLOW
    ================================================================ */
 function computeFuse() {
@@ -1953,7 +2088,10 @@ function startHop(t) {
   if (nm > prevMult) { popup('COMBO ×' + nm, new THREE.Vector3(t.x, topOf(t) + 2.4, t.z), 'combo'); sfx.combo(nm); bumpCombo(); }
 
   player.jump = 0;
-  player.hop = { from: player.g.position.clone(), t: 0, dur: 0.2, h: 1.1 + curTier * 0.15, flip: curTier >= 5 || (curTier >= 3 && hops % 3 === 0) };
+  const span = from ? hdist(from.q, from.r, t.q, t.r) : 1;
+  player.hop = span > 1
+    ? { from: player.g.position.clone(), t: 0, dur: 0.16 + span * 0.13, h: 0.45, bridge: true }   // across a bridge
+    : { from: player.g.position.clone(), t: 0, dur: 0.2, h: 1.1 + curTier * 0.15, flip: curTier >= 5 || (curTier >= 3 && hops % 3 === 0) };
   player.face = Math.atan2(t.x - player.g.position.x, t.z - player.g.position.z);
   player.tile = t; player.q = t.q; player.r = t.r;
   logHop(t.q, t.r);
@@ -1968,7 +2106,7 @@ function startHop(t) {
 
 function land() {
   const t = player.tile;
-  const wasDrop = player.hop && player.hop.drop;
+  const wasDrop = player.hop && player.hop.drop, wasBridge = player.hop && player.hop.bridge;
   player.hop = null;
   player.rig.rotation.x = 0;
   player.squash = 1;
@@ -1976,7 +2114,7 @@ function land() {
   sfx.land();
   player.fuseMax = computeFuse(); player.fuse = player.fuseMax;
   player.rest = t.type === 'stone' ? 8 : 0;
-  if (!wasDrop) { if (t.type === 'stone') R.stones++; if (t.type === 'bridge') R.bridges++; }
+  if (!wasDrop) { if (t.type === 'stone') R.stones++; if (wasBridge) R.bridges++; }
   if (t.type === 'stone') tip('stone', '◈ A resting stone. Catch your breath and plan your path.');
   if (wasDrop) return;
   if (t.item) collect(t);
@@ -2085,6 +2223,9 @@ function resetWorld() {
   tiles.clear(); generated.clear();
   for (const t of fallers) disposeTile(t);
   fallers.length = 0;
+  for (const br of bridges.values()) scene.remove(br.g);
+  for (const bf of bridgeFallers) scene.remove(bf.g);
+  bridges.clear(); bridgeFallers.length = 0; partnerCache.clear();   // bridges depend on the day's seed
   for (const s of shades) scene.remove(s.g);
   shades.length = 0;
   clearChoices(); labelsEl.querySelectorAll('.lbl').forEach(e => e.remove()); $('#pops').innerHTML = '';
@@ -2295,6 +2436,12 @@ function update(dt) {
         if (t.crumble <= 0) { startFall(t); sfx.crumble(); }
       } else if (t !== player.tile) { t.g.position.x = t.x; t.g.position.z = t.z; }
     }
+    syncT -= dt; if (syncT <= 0) { syncT = 0.25; syncBridges(); }
+    for (let i = bridgeFallers.length - 1; i >= 0; i--) {
+      const bf = bridgeFallers[i];
+      bf.vy -= 18 * dt; bf.g.position.y += bf.vy * dt; bf.g.rotation.x += bf.spin * dt;
+      if (bf.g.position.y < -40) { scene.remove(bf.g); bridgeFallers.splice(i, 1); }
+    }
     for (let i = fallers.length - 1; i >= 0; i--) {
       const t = fallers[i];
       t.vy -= 22 * dt; t.g.position.y += t.vy * dt;
@@ -2339,6 +2486,7 @@ function update(dt) {
       const s = player.squash, bob = playing ? 0 : Math.sin(clock * 2.5) * 0.03;
       player.rig.scale.set(1 + 0.25 * s, 1 - 0.3 * s + bob, 1 + 0.25 * s);
 
+      if (playing && !choices.length && !bossActive() && !player.jump && t.rise >= 1) { areaCleared(); return; }
       if (playing) {
         let burn = (choices.length ? 1 : 4) * ts * (bossActive() ? 0 : 1)   // the ground holds still while you fight
           * (buffer ? 1 - gentle() : 1);   // beginners: the ground waits while you're mid-word
