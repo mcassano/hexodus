@@ -41,6 +41,7 @@
   .lbl.heart { border-color: var(--heart); } .lbl.heart::before { content: '♥ '; color: var(--heart); }
   .lbl.shade { border-color: var(--bad); background: rgba(80, 6, 40, .88); } .lbl.shade::before { content: '☠ '; color: var(--bad); }
   .lbl.beacon { border-color: #ffd23f; background: rgba(70, 50, 0, .88); box-shadow: 0 0 18px rgba(255, 210, 63, .6); } .lbl.beacon::before { content: '★ '; color: #ffd23f; }
+  .lbl.lore { border-color: #c9b8ff; background: rgba(40, 24, 80, .9); } .lbl.lore::before { content: '📜 '; }
   .lbl.stone { border-color: #8fe8ff; } .lbl.stone::before { content: '◈ '; color: #8fe8ff; }
   .lbl.bridge::before { content: '≡ '; color: #d9a66b; }
   .lbl.wind { border-style: dashed; border-color: #8fa6ff; } .lbl.wind::before { content: '» '; color: #8fa6ff; }
@@ -520,6 +521,11 @@ function createTile(q, r, type = 'plain', opts = {}) {
     const base = new THREE.Mesh(baseGeos[trng() * 4 | 0], rockMats[trng() * 4 | 0]); base.castShadow = true; base.receiveShadow = true;
     g.add(top, base);
   }
+  if (type === 'lore') {    // a story stone: a carved tablet with glowing glyphs
+    const slab = new THREE.Group(); slab.position.set(0, 0.36, -0.48); slab.rotation.set(-0.12, trand(-0.3, 0.3), trand(-0.06, 0.06)); g.add(slab);
+    const m = new THREE.Mesh(loreSlabGeo, loreSlabMat); m.castShadow = true; slab.add(m);
+    for (let i = 0; i < 4; i++) { const gl = new THREE.Mesh(loreGlyphGeo, runeMat); gl.position.set(trand(-0.04, 0.04), 0.22 - i * 0.14, 0.07); gl.scale.x = trand(0.5, 1); slab.add(gl); }
+  }
   if (type === 'stone') {   // a resting stone: carved glowing ring
     const ring = new THREE.Mesh(runeRingGeo, runeMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.01; g.add(ring);
     for (let i = 0; i < 6; i++) {
@@ -755,6 +761,7 @@ function ensureWorld(cq, cr, safe = false) {
         else if (roll < 0.10) type = 'gem';
         else if (roll < 0.115) type = 'time';
         else if (roll < 0.123) type = 'heart';
+        else if (roll < 0.133) type = 'lore';
       }
       const spireHex = atSpire && spires.some(([sq, sr]) => sq === q && sr === r);
       createTile(q, r, type, { flat: (isSafe && d === 0) || spireHex, bare: (isSafe && d === 0) || spireHex });
@@ -852,6 +859,7 @@ const ITEMS = [
   { slot: 'face', id: 'skigoggles', name: 'Ski Goggles', why: 'Traveled 25 hexes from the start', test: r => r.dist >= 25 },
   { slot: 'face', id: 'goggles', name: 'Swim Goggles', why: 'Reached a 60 WPM pace', test: r => r.peakWpm >= 60 },
   { slot: 'face', id: 'starglasses', name: 'Star Glasses', why: 'Reached a ×8 combo', test: r => r.maxMult >= 8 },
+  { slot: 'face', id: 'readers', name: 'Reading Glasses', why: 'Found 8 story stones', life: true, test: () => loreFound.length >= 8 },
   { slot: 'face', id: 'monocle', name: 'Monocle', why: 'Scored 25,000 points', test: r => r.score >= 25000 },
 
   { slot: 'body', id: 'scarf', name: 'Red Scarf', why: 'Played 3 runs', life: true, test: (r, L) => L.runs >= 3 },
@@ -1140,6 +1148,12 @@ function buildItem(id) {
       const y = M(0xffd23f, { emissive: 0xffb000, emissiveIntensity: .5 });
       for (const s of [-1, 1]) add(starGeo2, y, 0.13 * s, 0.45, 0.335);
       add(cyl(0.01, 0.01, 0.1, 5), y, 0, 0.46, 0.35).rotation.z = Math.PI / 2;
+      break;
+    }
+    case 'readers': {
+      const rim = M(0xb8862b, { metalness: .6, roughness: .3 });
+      for (const s of [-1, 1]) { const h = add(new THREE.TorusGeometry(0.075, 0.012, 6, 16, Math.PI), rim, 0.12 * s, 0.4, 0.35); h.rotation.z = Math.PI; }
+      add(cyl(0.008, 0.008, 0.09, 4), rim, 0, 0.42, 0.355).rotation.z = Math.PI / 2;
       break;
     }
     case 'monocle': {
@@ -1612,6 +1626,7 @@ function assignWords() {
     const special = t.type !== 'plain' || !!shadeAt(t.q, t.r);
     // headwind: keep going straight and the word ahead gets longer
     const windy = i === lastDir && sameDir >= 2;
+    if (!t.word && t.type === 'lore') t.word = loreFor(t);
     if (!t.word) t.word = wordFor(t, clamp(tierFor(special) + (windy ? (sameDir >= 4 ? 2 : 1) : 0), 0, 2));   // chosen once, kept forever
     t.shown = t.word;
     const el = document.createElement('div');
@@ -2101,6 +2116,40 @@ function toast(text) {   // like a tip, but always shown
 }
 
 /* ================================================================
+   STORY STONES — carved tablets whose label is a line of the island's
+   story. Type it (spaces and all) to reveal it; read in order across runs.
+   ================================================================ */
+const LORE = [
+  'once the sky was whole', 'then the stars fell', 'they broke the land apart', 'islands drifted in the dark',
+  'the keepers raised the spires', 'to call the pieces home', 'one keeper grew afraid', 'he swore to hold back the void',
+  'and so became the warden', 'his curses bind the ground', 'it crumbles where you linger', 'the shades are his whispers',
+  'but words still hold power', 'every word you type is light', 'light the spires and run on', 'and the sky may mend',
+];
+let loreFound = [];
+try { loreFound = JSON.parse(safeGet('hextyper-lore') || '[]'); } catch (e) {}
+const loreLive = new Set();   // fragments sitting on stones you can currently see
+function loreFor(t) {         // the next unread fragment, so the story reads in order
+  let i = LORE.findIndex((_, k) => !loreFound.includes(k) && !loreLive.has(k));
+  if (i < 0) i = tileSeed(t.q, t.r) % LORE.length;   // all read: retell a random line
+  loreLive.add(i); t.loreIdx = i;
+  return LORE[i];
+}
+function readLore(t) {
+  const i = t.loreIdx, fresh = !loreFound.includes(i);
+  loreLive.delete(i);
+  if (fresh) { loreFound.push(i); safeSet('hextyper-lore', JSON.stringify(loreFound)); }
+  R.lore = (R.lore || 0) + 1;
+  const pts = Math.round(LORE[i].length * (fresh ? 60 : 20) * multiplier() * paceBonus());
+  score += pts;
+  banner(`📜 STORY ${i + 1} / ${LORE.length}`, `“${LORE[i]}”  ·  +${pts.toLocaleString()}`);
+  [0, 3, 7, 10, 14].forEach((n, k) => tone(392 * 2 ** (n / 12), 0.5, 'sine', 0.045, 1, k * 0.11));
+  burst(new THREE.Vector3(t.x, topOf(t) + 1, t.z), 0x8fe8ff, 24, 3, 3);
+}
+const loreSlabGeo = new THREE.BoxGeometry(0.42, 0.78, 0.13);
+const loreGlyphGeo = new THREE.BoxGeometry(0.22, 0.035, 0.02);
+const loreSlabMat = new THREE.MeshStandardMaterial({ color: 0x8d93ad, flatShading: true, roughness: .8 });
+
+/* ================================================================
    DAILY QUESTS — three goals a day (same for everyone), progress
    counts across all of today's runs
    ================================================================ */
@@ -2531,6 +2580,7 @@ function land() {
   if (t.type === 'stone') tip('stone', '◈ A resting stone. Catch your breath and plan your path.');
   if (wasDrop) return;
   if (t.item) collect(t);
+  if (t.type === 'lore' && t.loreIdx != null && !t.read) { t.read = true; readLore(t); }
   const [sq, sr] = currentSpire();
   if (t.q === sq && t.r === sr) reachSpire();
   if (powers.magnet) for (const [dq, dr] of DIRS) { const n = tiles.get(key(t.q + dq, t.r + dr)); if (n && n.item && n.state === 'solid') collect(n); }
@@ -2663,7 +2713,7 @@ function startGame() {
   playTime = 0; slowmo = 0; zone = 1; buffer = ''; shadeTimer = 8; 
   curTier = 0; shownStreak = -1;
   runKills = 0; runFlawless = 0; runMaxTier = 0; showcase = false;
-  clearCompanions();
+  clearCompanions(); loreLive.clear();
   powers = {}; wardCharges = 0; picking = null; document.body.classList.remove('picking'); renderPicker();
   R = { regions: [], spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
   // start from (a little under) your last pace, then warm up quickly
@@ -2751,6 +2801,7 @@ function showTitle() {
     <div class="cta">Press Enter to begin</div>
     ${titleBoard()}
     ${questsHTML()}
+    ${loreFound.length ? `<div class="sub" style="margin-top:8px">📜 STORY ${loreFound.length} / ${LORE.length}</div>` : ''}
     ${best ? `<div class="sub" style="margin-top:8px">YOUR BEST ${best.toLocaleString()}</div>` : ''}
     <div class="hatline" id="hatline">${wardrobeHTML()}</div>`;
   $('#overlay').classList.add('side');
@@ -2800,7 +2851,8 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Escape') { buffer = ''; renderLabels(); return; }
-  if (e.key === ' ') {   // a little hop for fun; no gameplay effect
+  const phraseSpace = e.key === ' ' && buffer && !bossActive() && choices.some(t => t.shown && t.shown.startsWith(buffer + ' '));
+  if (e.key === ' ' && !phraseSpace) {   // a little hop for fun; no gameplay effect
     e.preventDefault();
     if (!player.hop && !player.falling && !player.jump) {
       player.jump = 0.0001; R.spaceHops++; tone(330, 0.12, 'sine', 0.06, 1.8);
@@ -2823,7 +2875,7 @@ addEventListener('keydown', e => {
   }
   if (e.key.length !== 1) return;
   const ch = e.key.toLowerCase();
-  if (ch < 'a' || ch > 'z') return;
+  if ((ch < 'a' || ch > 'z') && !phraseSpace) return;
   e.preventDefault();
   if (player.falling || player.pending || (player.hop && player.hop.drop)) return;
   if (bossActive()) { if (boss.intro <= 0 && !boss.finishing) bossType(ch); return; }
