@@ -1096,7 +1096,10 @@ function applyOutfit() {
   player.stalk.visible = player.bulb.visible = !player.outfit.head;
 }
 const visibleSlots = () => SLOTS.filter(s => ITEMS.some(i => i.slot === s && wardrobe.unlocked.includes(i.id)));
+let fitT = 0, fitStart = 0;   // "trying things on": close-up for a few seconds after a wardrobe key
+function startFitting() { if (fitT <= 0) fitStart = clock; fitT = 7; }
 function cycleItem(dir) {
+  startFitting();
   const slots = visibleSlots(); if (!slots.length) return;
   const slot = slots[Math.min(selSlot, slots.length - 1)];
   const list = [null, ...ITEMS.filter(i => i.slot === slot && wardrobe.unlocked.includes(i.id)).map(i => i.id)];
@@ -1105,6 +1108,7 @@ function cycleItem(dir) {
   sfx.land(); player.squash = 1;
 }
 function moveSlot(dir) {
+  startFitting();
   const n = visibleSlots().length; if (!n) return;
   selSlot = (Math.min(selSlot, n - 1) + dir + n) % n; refreshWardrobe(); sfx.key(selSlot);
 }
@@ -2350,17 +2354,23 @@ function update(dt) {
       }
     }
     // facing (on the menus, sway to show off the hat)
-    if (showcase) player.face = Math.PI / 4 + Math.sin(clock * 0.9) * 0.9;
+    // Menus: a gentle sway. While trying things on (arrow keys), stand still and slowly turn
+    // far enough to show the sides and back, so you can see what you're wearing.
+    if (fitT > 0) fitT -= dt;
+    const fitting = showcase && fitT > 0;
+    if (showcase) player.face = Math.PI / 4 + (fitting ? Math.sin((clock - fitStart) * 0.5) * 2.6 : Math.sin(clock * 0.6) * 0.45);
     if (player.danceT > 0) player.danceT -= dt;
-    const dancing = (state === 'over' && showcase) || (player.danceT > 0 && !player.hop && !player.falling);
+    const menuDance = state === 'over' && showcase && !fitting;
+    const dancing = menuDance || (player.danceT > 0 && !player.hop && !player.falling);
     if (dancing) {
-      const beat = clock * 2.4;                       // bounce on the beat, lean side to side, spin every 4 beats
+      const beat = clock * (menuDance ? 1.6 : 2.4);   // bounce on the beat, lean side to side (calmer on the menu)
       const b = Math.abs(Math.sin(beat * Math.PI));
-      player.rig.position.y = b * 0.28;
-      player.rig.scale.set(1 + (1 - b) * 0.18, 1 - (1 - b) * 0.2, 1 + (1 - b) * 0.18);
-      player.rig.rotation.z = Math.sin(beat * Math.PI / 2) * 0.28;
+      const k = menuDance ? 0.45 : 1;
+      player.rig.position.y = b * 0.28 * k;
+      player.rig.scale.set(1 + (1 - b) * 0.18 * k, 1 - (1 - b) * 0.2 * k, 1 + (1 - b) * 0.18 * k);
+      player.rig.rotation.z = Math.sin(beat * Math.PI / 2) * 0.28 * k;
       const ph = beat % 4;
-      player.rig.rotation.y = ph > 3 ? easeInOut(ph - 3) * Math.PI * 2 : 0;
+      player.rig.rotation.y = !menuDance && ph > 3 ? easeInOut(ph - 3) * Math.PI * 2 : 0;   // spins only when celebrating in play
     } else if (player.rig.position.y || player.rig.rotation.z || player.rig.rotation.y) {
       player.rig.position.y = 0; player.rig.rotation.z = 0; player.rig.rotation.y = 0;
     }
@@ -2436,7 +2446,7 @@ function update(dt) {
   // ---- camera
   const fighting = bossActive() && (playing || frozen);
   const wideMenu = showcase && innerWidth > 960 && innerWidth > innerHeight;
-  const wantZoom = showcase ? 2.1 : 1 + (playing ? curTier * 0.035 : 0) + (fighting ? 0.25 : 0);
+  const wantZoom = showcase ? (fitT > 0 ? 3.8 : 2.7) : 1 + (playing ? curTier * 0.035 : 0) + (fighting ? 0.25 : 0);
   const want = tmp.set(P.x, Math.max(P.y, -2) * 0.3, P.z);
   if (fighting) {   // lean toward the Warden so you're both framed
     want.x += (boss.g.position.x - P.x) * 0.22; want.z += (boss.g.position.z - P.z) * 0.22;
