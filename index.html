@@ -43,6 +43,21 @@
   .lbl.beacon { border-color: #ffd23f; background: rgba(70, 50, 0, .88); box-shadow: 0 0 18px rgba(255, 210, 63, .6); } .lbl.beacon::before { content: '★ '; color: #ffd23f; }
   .lbl.wind { border-style: dashed; border-color: #8fa6ff; } .lbl.wind::before { content: '» '; color: #8fa6ff; }
   .lbl.err { animation: shake .28s; }
+  .lbl.rune { border-color: #ff3b6b; background: rgba(90, 8, 30, .92); box-shadow: 0 0 22px rgba(255, 59, 107, .75); --s: 1.08; }
+  .lbl.rune::before { content: '⚔ '; color: #ffd23f; }
+  .lbl.doom { animation: doom .3s steps(2) infinite; border-color: var(--bad); }
+  @keyframes doom { 50% { background: rgba(200, 20, 50, .9); } }
+  #btag.rune { color: #ff6b8b; text-shadow: 0 2px 0 rgba(0,0,0,.5), 0 0 12px rgba(255,40,80,.7); }
+  #sentence { position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: nowrap; pointer-events: none;
+    background: rgba(40, 6, 24, .88); border: 2px solid #ff3b6b; border-radius: 14px; padding: 7px 14px 8px; box-shadow: 0 0 26px rgba(255, 40, 90, .45); }
+  #sentence.hidden { display: none; }
+  #sentence .ws { font: 700 18px 'JetBrains Mono', monospace; letter-spacing: .02em; }
+  #sentence .ws span { color: rgba(255,255,255,.4); margin: 0 3px; }
+  #sentence .ws span.done { color: var(--good); text-decoration: line-through; text-decoration-thickness: 2px; opacity: .75; }
+  #sentence .ws span.cur { color: #ffd23f; font-size: 22px; text-shadow: 0 0 12px rgba(255,210,63,.7); }
+  #sentence .hp { height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); margin-top: 6px; overflow: hidden; }
+  #sentence .hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff3b6b, #ff9a3b); transition: width .4s; }
+  #sentence .who { font: 700 11px 'Fredoka'; letter-spacing: .3em; color: #ff8fa8; margin-bottom: 2px; }
 
   #btag { position: absolute; transform: translate(-50%, -100%); font: 700 18px 'Fredoka'; color: #ffd23f; text-shadow: 0 2px 0 rgba(0,0,0,.5), 0 0 12px rgba(255,200,0,.6); white-space: nowrap; }
   #btag.low { color: var(--bad); animation: blink .4s steps(1) infinite; }
@@ -155,7 +170,7 @@
 <canvas id="c"></canvas>
 <div id="vignette"></div>
 <div id="hype"></div>
-<div id="labels"><div id="btag" class="hidden"></div><div id="compass" class="hidden"><span>➤</span></div></div>
+<div id="labels"><div id="sentence" class="hidden"></div><div id="btag" class="hidden"></div><div id="compass" class="hidden"><span>➤</span></div></div>
 <div id="pops"></div>
 <div id="hud" class="hidden">
   <div class="tl"><div class="score" id="score">0</div><div class="sub">BEST <span id="best">0</span></div></div>
@@ -219,6 +234,25 @@ const TIERS = [
 ];
 const tierOf = s => { let i = 0; TIERS.forEach((t, j) => { if (s >= t.at) i = j; }); return i; };
 let curTier = 0;
+
+// Bosses
+const CURSES = [
+  'the ground forgets your name',
+  'nothing here was ever solid',
+  'the void is patient and hungry',
+  'every step you take is borrowed',
+  'you cannot outrun the falling sky',
+  'stone remembers what flesh forgets',
+  'turn back while the path remains',
+  'the hollow king is watching you',
+  'your echo will drown in silence',
+  'each island sinks beneath the dark',
+  'i was a traveler like you once',
+  'the stars fell here long ago',
+].map(s => s.split(' '));
+const BOSS_EVERY = 40;
+let boss = null, bossNext = BOSS_EVERY, wardenLevel = 0;
+const bossActive = () => !!boss && !boss.dying;
 
 /* ================================================================
    HEX MATH
@@ -613,6 +647,12 @@ const sfx = {
   spawn: () => tone(90, 0.5, 'sawtooth', 0.025, 1.8),
   crumble: () => tone(80, 0.12, 'triangle', 0.05, 0.5),
   zone: () => [0, 4, 7, 11, 14].forEach((n, i) => tone(440 * 2 ** (n / 12), 0.3, 'sine', 0.06, 0, i * 0.09)),
+  roar: () => { tone(70, 1.4, 'sawtooth', 0.08, 0.5); tone(105, 1.2, 'square', 0.035, 0.55); tone(52, 1.6, 'sine', 0.1, 0.7); },
+  windup: () => tone(160, 1.1, 'sawtooth', 0.03, 3),
+  slam: () => { tone(55, 0.6, 'square', 0.08, 0.4); tone(38, 0.8, 'sine', 0.14, 0.5); },
+  bolt: () => tone(600, 0.3, 'triangle', 0.05, 3),
+  bossHit: () => { tone(180, 0.3, 'sawtooth', 0.07, 0.4); [0, 3, 7].forEach((n, i) => tone(660 * 2 ** (n / 12), 0.12, 'square', 0.03, 0, i * 0.04)); },
+  defeat: () => { tone(60, 2, 'sawtooth', 0.08, 0.3); [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => { tone(392 * 2 ** (n / 12), 0.35, 'triangle', 0.07, 0, 0.5 + i * 0.09); tone(392 * 2 ** (n / 12), 0.3, 'sawtooth', 0.025, 0, 0.5 + i * 0.09); }); },
 };
 
 /* ================================================================
@@ -643,10 +683,22 @@ function clearChoices() {
 function assignWords() {
   clearChoices();
   const used = new Set();
+  // the boss's next curse word claims its rune hex first
+  const rune = bossActive() ? boss.rune : null;
+  const runeAdj = rune && rune.state === 'solid' && hdist(rune.q, rune.r, player.q, player.r) === 1;
+  if (runeAdj) used.add(boss.words[boss.idx][0]);
   for (let i = 0; i < 6; i++) {
     const [dq, dr] = DIRS[i];
     const t = tiles.get(key(player.q + dq, player.r + dr));
     if (!t || t.state !== 'solid') continue;
+    if (runeAdj && t === rune) {
+      t.word = boss.words[boss.idx];
+      const el = document.createElement('div');
+      el.className = 'lbl rune';
+      labelsEl.appendChild(el);
+      t.label = el; choices.push(t);
+      continue;
+    }
     const special = t.type !== 'plain' || !!shadeAt(t.q, t.r);
     // headwind: keep going straight and the word ahead gets longer
     const windy = i === lastDir && sameDir >= 2;
@@ -688,28 +740,62 @@ function positionLabels() {
     if (t.label.classList.contains('shade') !== sh) t.label.classList.toggle('shade', sh);
     const bc = !!beacon && beacon.tile === t;
     if (t.label.classList.contains('beacon') !== bc) t.label.classList.toggle('beacon', bc);
+    if (t.label.classList.contains('doom') !== !!t.doom) t.label.classList.toggle('doom', !!t.doom);
   }
   // near-player HUD: sits just below the ring of word labels, where your eyes already are
   const near = $('#near'), btag = $('#btag'), comp = $('#compass');
   const P = player.g.position;
   const [px, py] = project(P.x, P.y, P.z);
   near.style.left = px + 'px'; near.style.top = (py + 118) + 'px';
-  if (beacon && state === 'play') {
-    const b = beacon.tile;
+  const sent = $('#sentence');
+  if (bossActive() && state === 'play') { sent.style.left = px + 'px'; sent.style.top = (py - 112) + 'px'; }
+
+  // one objective marker: the boss rune during a fight, otherwise the beacon
+  let tgt = null;
+  if (state === 'play' && bossActive() && boss.rune && boss.intro <= 0 && !boss.finishing) {
+    tgt = { tile: boss.rune, text: '⚔ ' + boss.words[boss.idx], low: false, rune: true };
+  } else if (state === 'play' && beacon && !boss) {
+    tgt = { tile: beacon.tile, text: `★ ${Math.ceil(beacon.time)}s${beaconChain ? ' · ×' + (beaconChain + 1) : ''}`, low: beacon.time < 4, rune: false };
+  }
+  if (tgt) {
+    const b = tgt.tile;
     const [bx, by] = project(b.x, topOf(b) + 2.6, b.z);
     btag.classList.remove('hidden');
     btag.style.left = bx + 'px'; btag.style.top = by + 'px';
-    btag.textContent = `★ ${Math.ceil(beacon.time)}s${beaconChain ? ' · ×' + (beaconChain + 1) : ''}`;
-    btag.classList.toggle('low', beacon.time < 4);
+    btag.textContent = tgt.text;
+    btag.classList.toggle('low', tgt.low);
+    btag.classList.toggle('rune', tgt.rune);
+    comp.style.color = tgt.rune ? '#ff3b6b' : '';
     const [gx, gy] = project(b.x, topOf(b), b.z);
     const dx = gx - px, dy = gy - (py - 20), d = Math.hypot(dx, dy);
     if (d > 130 && !player.falling) {
       comp.classList.remove('hidden');
       const R = 105;
       comp.style.left = (px + dx / d * R) + 'px'; comp.style.top = (py - 20 + dy / d * R) + 'px';
-      comp.firstChild.style.transform = `translate(-50%,-50%) rotate(${Math.atan2(dy, dx)}rad) scale(${beacon.time < 4 ? 1.3 : 1})`;
+      comp.firstChild.style.transform = `translate(-50%,-50%) rotate(${Math.atan2(dy, dx)}rad) scale(${tgt.low ? 1.3 : 1})`;
     } else comp.classList.add('hidden');
   } else { btag.classList.add('hidden'); comp.classList.add('hidden'); }
+}
+
+// BFS over solid tiles from the player; returns [[tile, steps], ...]
+function reachableTiles(maxD) {
+  const dist = new Map([[key(player.q, player.r), 0]]);
+  const queue = [[player.q, player.r]];
+  const out = [];
+  while (queue.length) {
+    const [q, r] = queue.shift();
+    const d = dist.get(key(q, r));
+    if (d >= maxD) continue;
+    for (const [dq, dr] of DIRS) {
+      const nq = q + dq, nr = r + dr, k = key(nq, nr);
+      if (dist.has(k)) continue;
+      const t = tiles.get(k);
+      if (!t || t.state !== 'solid') continue;
+      dist.set(k, d + 1); queue.push([nq, nr]);
+      out.push([t, d + 1]);
+    }
+  }
+  return out;
 }
 
 /* ================================================================
@@ -722,23 +808,7 @@ const starMat = new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xff
 const haloGeo = new THREE.TorusGeometry(0.62, 0.05, 6, 28);
 
 function spawnBeacon() {
-  const start = key(player.q, player.r);
-  const dist = new Map([[start, 0]]);
-  const queue = [[player.q, player.r]];
-  const cands = [];
-  while (queue.length) {
-    const [q, r] = queue.shift();
-    const d = dist.get(key(q, r));
-    if (d >= 9) continue;
-    for (const [dq, dr] of DIRS) {
-      const nq = q + dq, nr = r + dr, k = key(nq, nr);
-      if (dist.has(k)) continue;
-      const t = tiles.get(k);
-      if (!t || t.state !== 'solid') continue;
-      dist.set(k, d + 1); queue.push([nq, nr]);
-      if (d + 1 >= 5) cands.push([t, d + 1]);
-    }
-  }
+  const cands = reachableTiles(9).filter(([, d]) => d >= 5);
   if (!cands.length) return false;
   let pool = cands;
   if (heading) {
@@ -794,6 +864,260 @@ function reachBeacon(t) {
   sfx.gem(); sfx.zone();
   shakeAmt = 0.2;
   clearBeacon(); beaconCooldown = 0.6;
+}
+
+/* ================================================================
+   BOSS — THE WARDEN
+   Its curse is a sentence. Each word sits on a rune hex a few hops
+   away; land on them in order to break it. Meanwhile it slams the
+   ground around you, so you can never stand still.
+   ================================================================ */
+const wardenGlowMat = new THREE.MeshStandardMaterial({ color: 0xff3b6b, emissive: 0xff2050, emissiveIntensity: 1.6, flatShading: true });
+const runeBeamMat = new THREE.MeshBasicMaterial({ color: 0xff3b6b, transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const runeGeo = new THREE.TetrahedronGeometry(0.34, 0);
+const boltGeo = new THREE.IcosahedronGeometry(0.22, 1);
+const boltMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8 });
+
+function makeWarden() {
+  const g = new THREE.Group();
+  const rock = new THREE.MeshStandardMaterial({ color: 0x3b2d5c, flatShading: true, roughness: .9, emissive: 0xffffff, emissiveIntensity: 0 });
+  const body = new THREE.Mesh(new THREE.DodecahedronGeometry(1.25, 0), rock); body.scale.set(1.05, 1.15, 0.9); body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 0), rock); head.position.y = 1.65; head.castShadow = true;
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), wardenGlowMat); eye.position.set(0, 1.7, 0.5); eye.scale.set(1.7, 0.6, 0.5);
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), wardenGlowMat); core.position.set(0, 0.15, 1.05);
+  g.add(body, head, eye, core);
+  for (let i = 0; i < 5; i++) {
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.55, 5), rock);
+    const a = -0.9 + i * 0.45;
+    sp.position.set(Math.sin(a) * 0.5, 2.15, Math.cos(a) * 0.2 - 0.1); sp.rotation.z = -a * 0.6;
+    g.add(sp);
+  }
+  const fists = [-1, 1].map(s => {
+    const f = new THREE.Group();
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.85), rock); m.rotation.set(0.3, 0.4, 0.2); m.castShadow = true;
+    const k = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 0.2), wardenGlowMat); k.position.set(0, 0.1, 0.42);
+    f.add(m, k); f.position.set(2.0 * s, -0.2, 0.4); f.userData.s = s;
+    g.add(f); return f;
+  });
+  const shards = [];
+  for (let i = 0; i < 7; i++) {
+    const m = new THREE.Mesh(new THREE.TetrahedronGeometry(0.18, 0), i % 2 ? rock : wardenGlowMat);
+    m.userData.a = (i / 7) * Math.PI * 2; m.userData.y = rand(-0.6, 1.4);
+    g.add(m); shards.push(m);
+  }
+  return { g, rock, fists, shards };
+}
+
+function startBoss() {
+  clearBeacon(); beaconCooldown = 3;
+  for (const s of [...shades]) removeShade(s);
+  const maxWords = 5 + wardenLevel, minWords = Math.min(6, 4 + wardenLevel);
+  const pool = CURSES.filter(c => c.length <= maxWords && c.length >= minWords);
+  const words = pool.length ? pool[Math.random() * pool.length | 0] : CURSES[Math.random() * CURSES.length | 0];
+  const w = makeWarden();
+  const P = player.g.position;
+  const pos = new THREE.Vector3(P.x - 4.6, Math.max(P.y, 0) + 2.4, P.z - 4.6);
+  w.g.position.copy(pos); w.g.position.y -= 14;
+  scene.add(w.g);
+  boss = { ...w, words, idx: 0, pos, intro: 2.8, rise: 0, slamT: 3, doomed: [], doomT: 0, slamAnim: 0, flash: 0, recoil: 0, checkT: 1,
+    rune: null, runeMark: null, bolts: [], finishing: false, dying: 0, damaged: false, errors0: errors, level: wardenLevel };
+  banner('THE WARDEN' + (wardenLevel ? ' ' + 'I'.repeat(wardenLevel + 1) : ''), 'land on its curse, word by word');
+  sfx.roar(); shakeAmt = 0.6;
+  placeRune(); runeMaybeAdjacent();
+  renderSentence();
+  player.fuse = player.fuseMax;
+}
+
+function placeRune() {
+  const b = boss;
+  if (b.runeMark) { b.runeMark.parent?.remove(b.runeMark); b.runeMark = null; }
+  b.rune = null;
+  let cands = reachableTiles(4).filter(([t, d]) => d >= 2 && !t.doom);
+  if (!cands.length) cands = reachableTiles(8).filter(([t]) => !t.doom);
+  if (!cands.length) return;
+  const close = cands.filter(([, d]) => d <= 3);
+  const pool = close.length ? close : cands;
+  const [t] = pool[Math.random() * pool.length | 0];
+  b.rune = t;
+  const m = new THREE.Group();
+  const beam = new THREE.Mesh(beamGeo, runeBeamMat); beam.scale.set(0.8, 0.5, 0.8);
+  const shard = new THREE.Mesh(runeGeo, wardenGlowMat); shard.position.y = 1.3; shard.castShadow = true;
+  const ring = new THREE.Mesh(haloGeo, wardenGlowMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.06;
+  m.add(beam, shard, ring); m.userData = { shard, ring };
+  t.g.add(m); b.runeMark = m;
+}
+function runeMaybeAdjacent() {
+  const r = boss && boss.rune;
+  if (r && hdist(r.q, r.r, player.q, player.r) === 1 && !player.falling) { buffer = ''; assignWords(); }
+}
+
+function renderSentence() {
+  const el = $('#sentence');
+  if (!bossActive() || state !== 'play') { el.classList.add('hidden'); return; }
+  const b = boss;
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="who">THE WARDEN${b.level ? ' ' + 'I'.repeat(b.level + 1) : ''}</div>` +
+    `<div class="ws">${b.words.map((w, i) => `<span class="${i < b.idx ? 'done' : i === b.idx ? 'cur' : ''}">${w}</span>`).join('')}</div>` +
+    `<div class="hp"><i style="width:${100 * (1 - b.idx / b.words.length)}%"></i></div>`;
+}
+
+function bossHit(t) {
+  const b = boss;
+  b.idx++;
+  const final = b.idx >= b.words.length;
+  if (b.runeMark) { b.runeMark.parent?.remove(b.runeMark); b.runeMark = null; }
+  b.rune = null;
+  const pts = 200 * b.idx * multiplier(); score += pts;
+  popup('⚔ +' + pts, new THREE.Vector3(t.x, topOf(t) + 1.8, t.z), 'combo');
+  const bolt = new THREE.Mesh(boltGeo, boltMat);
+  bolt.position.set(t.x, topOf(t) + 0.6, t.z); scene.add(bolt);
+  b.bolts.push({ m: bolt, from: bolt.position.clone(), t: 0, final });
+  sfx.bolt();
+  if (final) { b.finishing = true; undoom(); }
+  else { placeRune(); runeMaybeAdjacent(); }
+  renderSentence();
+}
+
+function undoom() {
+  for (const t of boss.doomed) { t.doom = false; if (t.state === 'solid') t.topMat.color.copy(t.baseColor); }
+  boss.doomed = [];
+}
+
+function windup() {
+  const b = boss, pt = player.tile;
+  const targets = [];
+  if (pt && pt.state === 'solid' && pt !== b.rune) targets.push(pt);
+  const ns = DIRS.map(([dq, dr]) => tiles.get(key(player.q + dq, player.r + dr)))
+    .filter(t => t && t.state === 'solid' && t !== b.rune).sort(() => Math.random() - 0.5);
+  // always leave at least one neighbor standing
+  targets.push(...ns.slice(0, Math.max(0, Math.min(ns.length - 1, 2 + b.level))));
+  for (const t of targets) t.doom = true;
+  b.doomed = targets;
+  b.doomT = Math.max(1.1, 1.7 - b.level * 0.15);
+  sfx.windup();
+}
+
+function resolveSlam() {
+  const b = boss;
+  for (const t of b.doomed) {
+    t.doom = false;
+    if (t.state !== 'solid') continue;
+    burst(new THREE.Vector3(t.x, topOf(t) + 0.2, t.z), 0xff3b6b, 14, 4, 3);
+    if (t === player.tile && !player.falling) { player.hop = null; player.pending = null; player.rig.rotation.x = 0; fallOff(); }
+    else startFall(t);
+  }
+  b.doomed = [];
+  b.slamT = Math.max(2.4, 4.8 - b.level * 0.5 - b.idx * 0.2);
+  b.slamAnim = 1;
+  shakeAmt = Math.max(shakeAmt, 0.55);
+  sfx.slam();
+}
+
+function bigPop(text, col, size = 64) {
+  const P = player.g.position;
+  const [px, py] = project(P.x, P.y, P.z);
+  const el = document.createElement('div');
+  el.className = 'tierpop'; el.textContent = text;
+  el.style.color = col; el.style.left = px + 'px'; el.style.top = (py - 170) + 'px'; el.style.fontSize = size + 'px';
+  $('#pops').appendChild(el);
+  setTimeout(() => el.remove(), 1300);
+}
+
+function bossDefeat() {
+  const b = boss;
+  const flawless = !b.damaged && errors === b.errors0;
+  let pts = 2500 * (b.level + 1) * multiplier();
+  if (flawless) pts *= 2;
+  score += pts;
+  streak += 5; maxStreak = Math.max(maxStreak, streak);
+  if (hearts < 5) hearts++;
+  slowmo = Math.max(slowmo, 2.5); document.body.classList.add('slow');
+  b.dying = 0.001;
+  wardenLevel++; bossNext = hops + BOSS_EVERY;
+  beaconCooldown = 3;
+  banner('WARDEN BROKEN', '+' + pts.toLocaleString() + (flawless ? '  ·  FLAWLESS ×2' : '') + '  ·  ♥ +1');
+  if (flawless) bigPop('FLAWLESS', '#ffd23f', 72);
+  burst(b.g.position.clone(), 0xffd23f, 60, 8, 5);
+  burst(b.g.position.clone(), 0xff3b6b, 40, 6, 4);
+  shakeAmt = 1; sfx.defeat();
+  renderSentence();
+  hud();
+}
+
+function updateBoss(dt, ts) {
+  const b = boss, P = player.g.position;
+  for (let i = b.bolts.length - 1; i >= 0; i--) {
+    const bo = b.bolts[i];
+    bo.t += dt / 0.4;
+    const to = b.g.position, k = Math.min(1, bo.t);
+    bo.m.position.lerpVectors(bo.from, to, k); bo.m.position.y += Math.sin(Math.PI * k) * 2;
+    if (Math.random() < 0.8) burst(bo.m.position.clone(), 0xffe066, 1, 0.5, 0.5);
+    if (bo.t >= 1) {
+      scene.remove(bo.m); b.bolts.splice(i, 1);
+      b.flash = 1; b.recoil = 1; shakeAmt = Math.max(shakeAmt, 0.35);
+      burst(to.clone(), 0x6a5294, 18, 5, 3); burst(to.clone(), 0xff3b6b, 12, 4, 2);
+      sfx.bossHit();
+      if (bo.final) bossDefeat();
+    }
+  }
+  if (b.dying) {
+    b.dying += dt;
+    b.g.position.y -= dt * (2 + b.dying * 8);
+    b.g.rotation.x += dt * 1.5; b.g.rotation.z += dt * 0.8;
+    if (Math.random() < dt * 14) burst(b.g.position.clone().add(tmp.set(rand(-1.5, 1.5), rand(-1, 2), rand(-1.5, 1.5))), Math.random() < .5 ? 0xff3b6b : 0xffd23f, 10, 4, 2);
+    b.rock.emissiveIntensity = 0.3 + Math.sin(clock * 30) * 0.3;
+    if (b.dying > 3) { scene.remove(b.g); boss = null; }
+    return;
+  }
+  // hover up-screen of the player
+  b.pos.lerp(tmp.set(P.x - 4.6, Math.max(P.y, 0) + 2.4, P.z - 4.6), 1 - Math.exp(-dt * 1.8));
+  b.rise = Math.min(1, b.rise + dt * 0.55);
+  b.g.position.copy(b.pos);
+  b.g.position.y += -14 * (1 - easeOutBack(b.rise)) + Math.sin(clock * 1.6) * 0.2;
+  b.recoil *= Math.exp(-dt * 5); b.flash *= Math.exp(-dt * 6);
+  b.g.position.x -= b.recoil * 0.8; b.g.position.z -= b.recoil * 0.8;
+  b.rock.emissiveIntensity = b.flash * 0.9;
+  b.g.lookAt(P.x, b.g.position.y - 1, P.z);
+
+  const winding = b.doomed.length > 0;
+  b.slamAnim *= Math.exp(-dt * 4);
+  for (const f of b.fists) {
+    const s = f.userData.s;
+    const ty = -0.2 + Math.sin(clock * 2 + s) * 0.15 + (winding ? 1.6 : 0) - b.slamAnim * 1.6;
+    f.position.y += (ty - f.position.y) * Math.min(1, dt * (winding ? 6 : 14));
+    f.position.x = 2.0 * s * (1 - b.slamAnim * 0.3);
+  }
+  for (const m of b.shards) {
+    m.userData.a += dt * 0.9;
+    const a = m.userData.a;
+    m.position.set(Math.cos(a) * 2.2, m.userData.y + Math.sin(clock * 2 + a) * 0.2, Math.sin(a) * 2.2);
+    m.rotation.x += dt * 2; m.rotation.y += dt * 3;
+  }
+  wardenGlowMat.emissiveIntensity = 1.4 + Math.sin(clock * (winding ? 25 : 3)) * 0.5;
+  if (b.runeMark) {
+    const u = b.runeMark.userData;
+    u.shard.rotation.y += dt * 3; u.shard.position.y = 1.3 + Math.sin(clock * 4) * 0.12;
+    u.ring.scale.setScalar(1 + (clock * 1.5 % 1) * 0.5);
+  }
+  // doomed tiles flash red and tremble
+  for (const t of b.doomed) if (t.state === 'solid') {
+    t.topMat.color.copy(t.baseColor).lerp(RED, 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(clock * 28)));
+    t.g.position.x = t.x + rand(-0.05, 0.05); t.g.position.z = t.z + rand(-0.05, 0.05);
+  }
+
+  if (state !== 'play') return;
+  if (b.intro > 0) { b.intro -= dt; return; }
+  if (b.finishing) return;
+
+  if (!player.falling) {
+    b.checkT -= dt;
+    const lost = !b.rune || b.rune.state !== 'solid' || tiles.get(b.rune.k) !== b.rune;
+    const stranded = b.checkT <= 0 && !lost && !reachableTiles(8).some(([t]) => t === b.rune);
+    if (b.checkT <= 0) b.checkT = 1;
+    if (lost || stranded) { placeRune(); runeMaybeAdjacent(); }
+  }
+  if (winding) { b.doomT -= dt * ts; if (b.doomT <= 0) resolveSlam(); }
+  else if (!player.falling && !(player.hop && player.hop.drop)) { b.slamT -= dt * ts; if (b.slamT <= 0) windup(); }
 }
 
 /* ================================================================
@@ -943,6 +1267,8 @@ function land() {
   if (wasDrop) return;
   if (t.item) collect(t);
   if (beacon && beacon.tile === t) reachBeacon(t);
+  if (bossActive() && boss.rune === t) bossHit(t);
+  if (!boss && hops >= bossNext) startBoss();
   const s = shadeAt(t.q, t.r);
   if (s) {
     const pts = 400 * multiplier();
@@ -987,6 +1313,7 @@ function typeError() {
 }
 
 function loseHeart() {
+  if (bossActive()) boss.damaged = true;
   hearts--; breakStreak(); shakeAmt = 0.7; flash(); sfx.hurt(); hud();
   if (hearts <= 0) { gameOver(); return false; }
   player.invuln = 2;
@@ -1012,8 +1339,9 @@ function respawn() {
     if (n) startFall(n);
     createTile(q + dq, r + dr, 'plain', { riseDur: rand(0.4, 0.6) });
   }
-  // clear nearby shades for fairness
+  // clear nearby shades and pending slams for fairness
   for (const s of [...shades]) if (hdist(s.q, s.r, q, r) <= 2) removeShade(s);
+  if (bossActive()) { undoom(); boss.slamT = Math.max(boss.slamT, 2.5); }
   player.falling = false;
   player.tile = t;
   player.g.position.set(t.x, 10, t.z);
@@ -1024,6 +1352,10 @@ function respawn() {
 
 function resetWorld() {
   clearBeacon(); beaconChain = 0; beaconCooldown = 2;
+  if (boss) { for (const bo of boss.bolts) scene.remove(bo.m); scene.remove(boss.g); boss = null; }
+  // ?boss in the URL brings the Warden early, for playtesting
+  bossNext = new URLSearchParams(location.search).has('boss') ? 3 : BOSS_EVERY; wardenLevel = 0;
+  $('#sentence').classList.add('hidden');
   lastDir = -1; sameDir = 0; heading = null;
   NP = NP.map(() => rand(0, Math.PI * 2));
   for (const t of tiles.values()) disposeTile(t);
@@ -1032,7 +1364,7 @@ function resetWorld() {
   fallers.length = 0;
   for (const s of shades) scene.remove(s.g);
   shades.length = 0;
-  clearChoices(); labelsEl.innerHTML = ''; $('#pops').innerHTML = '';
+  clearChoices(); labelsEl.querySelectorAll('.lbl').forEach(e => e.remove()); $('#pops').innerHTML = '';
   Object.assign(player, { q: 0, r: 0, hop: null, pending: null, falling: false, invuln: 0, squash: 0, face: 0.6 });
   ensureWorld(0, 0, true);
   player.tile = tiles.get(key(0, 0));
@@ -1060,6 +1392,7 @@ function gameOver() {
   state = 'over';
   clearChoices(); buffer = ''; renderLabels();
   $('#hype').style.opacity = 0;
+  $('#sentence').classList.add('hidden');
   ring.visible = false;
   const isBest = score > best;
   if (isBest) { best = score; safeSet('hexodus-best', String(best)); }
@@ -1093,6 +1426,7 @@ function showTitle() {
       <li><i style="color:var(--bad)">☠</i>Shades hunt you. Hop onto one to banish it.</li>
       <li><i style="color:var(--gem)">◆</i>Gems for points · <span style="color:var(--time)">⧗</span> slows time · <span style="color:var(--heart)">♥</span> extra life</li>
       <li><i style="color:#ffd23f">★</i>Chase beacons before they fade — chain them for huge bonuses.</li>
+      <li><i style="color:#ff3b6b">⚔</i>The Warden speaks a curse. Land on its words in order to break it — and dodge its slams.</li>
       <li><i style="color:#8fa6ff">»</i>Headwind: keep going straight and the words ahead get longer.</li>
       <li><i style="color:var(--good)">×</i>Clean streaks build your multiplier. Typos break it.</li>
     </ul>
@@ -1207,7 +1541,7 @@ function update(dt) {
       player.rig.scale.set(1 + 0.25 * s, 1 - 0.3 * s + bob, 1 + 0.25 * s);
 
       if (playing) {
-        const burn = (choices.length ? 1 : 4) * ts;
+        const burn = (choices.length ? 1 : 4) * ts * (bossActive() && boss.intro > 0 ? 0 : 1);
         player.fuse -= dt * burn;
         const p = clamp(player.fuse / player.fuseMax, 0, 1);
         t.topMat.color.copy(t.baseColor).lerp(RED, clamp((0.55 - p) / 0.55, 0, 1) * 0.85);
@@ -1245,11 +1579,12 @@ function update(dt) {
   } else ring.visible = false;
 
   // ---- beacon
-  if (playing) updateBeacon(dt, ts);
+  if (playing && !boss) updateBeacon(dt, ts);
+  if (boss && !frozen) updateBoss(dt, ts);
 
   // ---- shades
   if (playing) {
-    if (hops >= 6 && shades.length < maxShades()) {
+    if (hops >= 6 && !boss && shades.length < maxShades()) {
       shadeTimer -= dt * ts;
       if (shadeTimer <= 0) { spawnShade(); shadeTimer = shadeSpawnInterval(); }
     }
