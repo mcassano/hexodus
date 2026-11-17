@@ -575,6 +575,25 @@ const holeChance = (q, r) => Math.min(0.16, 0.07 + hdist(q, r, 0, 0) * 0.002);  
 /* ---------- The journey: a chain of Spires across today's island (seeded, same for everyone) ---------- */
 const SPIRE_HEXES = +new URLSearchParams(location.search).get('spire') || 38;   // ?spire=N for playtesting
 let regionName = '';
+// The biome bands are places. Entering one for the first time in a run is a small event.
+const REGIONS = [
+  ['The Meadows', 'soft grass and easy going'], ['Mossy Hollows', 'damp, green and quiet'], ['The Saltflats', 'cactus country'],
+  ['Blossom Isles', 'everything smells like candy'], ['Crystal Fields', 'the ground hums underfoot'], ['The Frostpeaks', 'mind the cold'],
+];
+let regionIdx = -1, regionCand = -1, regionCount = 0;
+function trackRegion(t, quiet) {
+  const b = Math.round(biomeT(t.x, t.z));
+  if (b === regionIdx) { regionCand = -1; return; }
+  if (b !== regionCand) { regionCand = b; regionCount = 0; }
+  if (++regionCount < 2 && !quiet) return;            // two hops in a row before it counts (no flicker at borders)
+  regionIdx = b; regionName = REGIONS[b][0].replace(/^The /, '').toUpperCase(); regionCand = -1;
+  if (quiet || !R.regions || R.regions.includes(b)) { R.regions?.includes(b) || R.regions?.push(b); return; }
+  R.regions.push(b);
+  const pts = Math.round(300 * multiplier() * paceBonus());
+  score += pts;
+  banner('Entering ' + REGIONS[b][0], REGIONS[b][1] + '  ·  +' + pts.toLocaleString());
+  [0, 5, 9].forEach((n, i) => tone(392 * 2 ** (n / 12), 0.4, 'triangle', 0.05, 1, i * 0.1));
+}
 let spires = [[0, 0]], spireLeg = 0;   // spires[spireLeg + 1] is the one you're heading for
 function hexRound(q, r) {
   const x = q, z = r, y = -x - z;
@@ -826,6 +845,7 @@ const ITEMS = [
   { slot: 'body', id: 'medal', name: 'Gold Medal', why: "Topped today's board", test: r => r.top1 },
 
   { slot: 'back', id: 'backpack', name: 'Backpack', why: 'Reached zone 3', test: r => r.zone >= 3 },
+  { slot: 'back', id: 'map', name: "Explorer's Map", why: 'Visited 4 regions in one run', test: r => r.regions.length >= 4 },
   { slot: 'back', id: 'shell', name: 'Turtle Shell', why: 'Rested on 15 stones in total', life: true, test: (r, L) => L.stones >= 15 },
   { slot: 'back', id: 'cape', name: 'Hero Cape', why: 'Broke 3 Wardens in total', life: true, test: (r, L) => L.wardens >= 3 },
   { slot: 'back', id: 'wings', name: 'Wings', why: 'Hopped 150 times in one run', test: r => r.hops >= 150 },
@@ -1164,6 +1184,12 @@ function buildItem(id) {
       add(new THREE.BoxGeometry(0.4, 0.42, 0.18), o, 0, 0.35, -0.37);
       add(new THREE.BoxGeometry(0.28, 0.16, 0.06), M(0xe06a12), 0, 0.26, -0.48);
       for (const s of [-1, 1]) { const st = add(new THREE.TorusGeometry(0.2, 0.02, 6, 12, Math.PI), M(0x7a3d0a), 0.15 * s, 0.38, -0.12); st.rotation.y = Math.PI / 2; }
+      break;
+    }
+    case 'map': {
+      const roll = add(cyl(0.07, 0.07, 0.5, 12), M(0xf1e2b8), 0, 0.42, -0.36); roll.rotation.z = Math.PI / 2 - 0.35;
+      for (const s of [-1, 1]) add(cyl(0.075, 0.075, 0.04, 12), M(0xb5452f), Math.cos(0.35) * 0.25 * s, 0.42 + Math.sin(0.35) * 0.25 * s, -0.36).rotation.z = Math.PI / 2 - 0.35;
+      add(new THREE.TorusGeometry(0.3, 0.012, 4, 24), M(0x6b4a2a), 0, 0.42, -0.1).rotation.set(0, Math.PI / 2, 0.6);
       break;
     }
     case 'shell': {
@@ -2284,6 +2310,7 @@ function land() {
   player.fuseMax = computeFuse(); player.fuse = player.fuseMax;
   player.rest = t.type === 'stone' ? 8 : 0;
   if (!wasDrop) { if (t.type === 'stone') R.stones++; if (wasBridge) R.bridges++; }
+  trackRegion(t, false);
   if (t.type === 'stone') tip('stone', '◈ A resting stone. Catch your breath and plan your path.');
   if (wasDrop) return;
   if (t.item) collect(t);
@@ -2418,7 +2445,7 @@ function startGame() {
   playTime = 0; slowmo = 0; zone = 1; buffer = ''; shadeTimer = 8; 
   curTier = 0; shownStreak = -1;
   runKills = 0; runFlawless = 0; runMaxTier = 0; showcase = false;
-  R = { spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
+  R = { regions: [], spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
   // start from (a little under) your last pace, then warm up quickly
   pace = clamp((+safeGet('hextyper-pace') || 1.6) * 0.8, 1.6, PACE_MAX); peakPace = pace; paceWords = 0;
   document.body.classList.remove('slow');
@@ -2434,6 +2461,7 @@ function startGame() {
   $('#overlay').classList.remove('side');
   $('#hud').classList.remove('hidden');
   assignWords();
+  regionIdx = -1; regionCand = -1; trackRegion(player.tile, true);
   player.fuseMax = computeFuse() + 1.5; player.fuse = player.fuseMax;
   hud();
   banner('GO!', 'type a word to hop');
