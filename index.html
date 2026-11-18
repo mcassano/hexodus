@@ -72,6 +72,7 @@
   #sentence .atk i.low { background: var(--bad); animation: blink .25s steps(1) infinite; }
   #sentence .hp { height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); margin-top: 6px; overflow: hidden; }
   #sentence .hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff3b6b, #ff9a3b); transition: width .4s; }
+  #sentence .nat { font: 600 15px system-ui, sans-serif; color: #ffd0dc; margin: 2px 0 1px; }
   #sentence .who { font: 700 11px 'Fredoka'; letter-spacing: .3em; color: #ff8fa8; margin-bottom: 2px; }
 
   #picker { position: absolute; transform: translate(-50%, -100%); z-index: 5; text-align: center; }
@@ -362,15 +363,16 @@ const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[�
 function reg(native, gloss) {   // register a word or phrase; returns its typed (a-z) form, or null if it can't fold 1:1
   const nat = native.normalize('NFC').replace(/_/g, ' '), f = fold(nat);
   if (!/^[a-z]+( [a-z]+)*$/.test(f) || [...nat].length !== f.length) return null;
-  if (nat !== f && !DISP.has(f)) DISP.set(f, nat);
+  if ((nat !== f || f.includes(' ')) && !DISP.has(f)) DISP.set(f, nat);   // phrases always, so their words never borrow another word's accents
   if (gloss && !GLOSS.has(f)) GLOSS.set(f, gloss);
   return f;
 }
+const loreText = line => GLOSS.has(line) ? `${disp(line)} · ${GLOSS.get(line)}` : disp(line);   // a story line for menus and banners
 const disp = w => DISP.get(w) ?? (w.includes(' ') ? w.split(' ').map(x => DISP.get(x) ?? x).join(' ') : w);
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // A word with its first n letters typed and the next one underlined (n < 0: nothing highlighted).
-function wordHTML(w, n, shown) {
-  const D = [...(shown && fold(shown) === w ? shown : disp(w))], g = GLOSS.get(w);
+function wordHTML(w, n, shown, noGloss) {
+  const D = [...(shown && fold(shown) === w ? shown : disp(w))], g = !noGloss && GLOSS.get(w);
   const inner = n < 0 ? D.join('') : `<span class="d">${D.slice(0, n).join('')}</span><span class="n">${D[n] || ''}</span>${D.slice(n + 1).join('')}`;
   return g ? `<ruby>${inner}<rt>${esc(g)}</rt></ruby>` : inner;
 }
@@ -398,16 +400,17 @@ function setLang(id) {
       seen.add(f); tiers[n <= 4 ? 0 : n <= 6 ? 1 : 2].push(f);
     }
     WORDS = tiers;
-    const phrases = list => list?.map(s => {   // each curse keeps its own spelling (.disp), so "tu" and "tú" don't trade accents
+    const phrases = list => list?.map(line => {   // each curse keeps its own spelling (.disp), so "tu" and "tú" don't trade accents
+      const [s, native] = line.split('|').map(x => x.trim());   // "romanized | native script"
       const ws = s.split(' ').map(w => reg(w));
       if (!ws.every(Boolean)) return null;
-      ws.disp = s.normalize('NFC').split(' '); return ws;
+      ws.disp = s.normalize('NFC').split(' '); ws.native = native; return ws;
     }).filter(Boolean);
     const singles = [...tiers[0], ...tiers[1]].filter(w => !w.includes(' '));
     const made = (n, a, b) => Array.from({ length: n }, () => Array.from({ length: a + (Math.random() * (b - a + 1) | 0) }, () => singles[Math.random() * singles.length | 0]));
     CURSES = phrases(L.curses)?.length ? phrases(L.curses) : made(12, 4, 6);
     LEV_CURSES = phrases(L.lev)?.length ? phrases(L.lev) : made(6, 6, 8);
-    LORE = L.lore ? EN_LORE.map((en, i) => (L.lore[i] && reg(L.lore[i])) || en) : EN_LORE;
+    LORE = L.lore ? EN_LORE.map((en, i) => { const [s, native] = (L.lore[i] || '').split('|').map(x => x.trim()); return (s && reg(s, native)) || en; }) : EN_LORE;
   }
   buildClassWords();
   hrCache.stage = -1;
@@ -2553,13 +2556,14 @@ function renderSentence() {
   const b = boss;
   el.classList.remove('hidden');
   const ws = b.words.map((w, i) => {
-    const sh = b.words.disp?.[i];
-    if (i < b.idx) return `<span class="done">${wordHTML(w, -1, sh)}</span>`;
-    if (i > b.idx) return `<span>${wordHTML(w, -1, sh)}</span>`;
-    return `<span class="cur">${wordHTML(w, b.typed.length, sh)}</span>`;
+    const sh = b.words.disp?.[i], ng = !!b.words.native;   // a curse with its own native line needs no per-word glosses
+    if (i < b.idx) return `<span class="done">${wordHTML(w, -1, sh, ng)}</span>`;
+    if (i > b.idx) return `<span>${wordHTML(w, -1, sh, ng)}</span>`;
+    return `<span class="cur">${wordHTML(w, b.typed.length, sh, ng)}</span>`;
   }).join('');
   const who = b.kind === 'leviathan' ? `THE LEVIATHAN · PHASE ${b.phase + 1} OF 3` : `THE WARDEN${b.level ? ' ' + 'I'.repeat(b.level + 1) : ''}`;
-  el.innerHTML = `<div class="who">${who}</div><div class="ws">${ws}</div>` +
+  const nat = b.words.native ? `<div class="nat">${esc(b.words.native)}</div>` : '';   // the curse in its own script
+  el.innerHTML = `<div class="who">${who}</div>${nat}<div class="ws">${ws}</div>` +
     `<div class="hp"><i style="width:${100 * (1 - b.idx / b.words.length)}%"></i></div><div class="atk"><i id="atkbar"></i></div>`;
 }
 
@@ -2948,7 +2952,7 @@ function readLore(t) {
   R.lore = (R.lore || 0) + 1;
   const pts = Math.round(LORE[i].length * (fresh ? 60 : 20) * multiplier() * paceBonus());
   score += pts;
-  banner(`📜 STORY ${i + 1} / ${LORE.length}`, `“${disp(LORE[i])}”  ·  +${pts.toLocaleString()}`);
+  banner(`📜 STORY ${i + 1} / ${LORE.length}`, `“${loreText(LORE[i])}”  ·  +${pts.toLocaleString()}`);
   [0, 3, 7, 10, 14].forEach((n, k) => tone(392 * 2 ** (n / 12), 0.5, 'sine', 0.045, 1, k * 0.11));
   burst(new THREE.Vector3(t.x, topOf(t) + 1, t.z), 0x8fe8ff, 24, 3, 3);
 }
@@ -4121,7 +4125,7 @@ function showCollection() {
     return `<div class="csec"><div class="sub">${SLOT_NAMES[slot]} · ${got}/${items.length}</div><div class="cgrid">` +
       items.map(i => wardrobe.unlocked.includes(i.id) ? `<span class="citem" title="${i.why}">${HEAD_ICON[i.id] ? HEAD_ICON[i.id] + ' ' : ''}${i.name}</span>` : `<span class="citem locked">???</span>`).join('') + `</div></div>`;
   }).join('');
-  const story = LORE.map((line, k) => loreFound.includes(k) ? `<div class="cline">“${disp(line)}”</div>` : `<div class="cline locked">???</div>`).join('');
+  const story = LORE.map((line, k) => loreFound.includes(k) ? `<div class="cline">“${loreText(line)}”</div>` : `<div class="cline locked">???</div>`).join('');
   $('#panel').innerHTML = `<div class="title" style="font-size:40px">COLLECTION</div>
     <div class="sub" style="margin:2px 0 10px">${have} / ${ITEMS.length} ITEMS · 📜 ${loreFound.length} / ${LORE.length} STORY</div>
     <div class="coll">${sections}<div class="csec"><div class="sub">📜 THE STORY</div>${story}</div></div>
@@ -4211,7 +4215,9 @@ $('#soundBtn').addEventListener('click', e => { e.stopPropagation(); cycleSound(
 $('#pauseBtn').addEventListener('click', e => { e.stopPropagation(); pause(); e.currentTarget.blur(); });
 applySound();
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // Option (Mac) and AltGr (Windows, reported as Ctrl+Alt) are how many keyboards make å, ø, ą, ş...: let those letters through
+  const accented = e.key.length === 1 && /[^\x00-\x7f]/.test(e.key) && /^[a-z]$/.test(fold(e.key));
+  if (e.metaKey || ((e.ctrlKey || e.altKey) && !accented)) return;
   if (state !== 'play') {
     if (state === 'title' && langOpen) {
       e.preventDefault();
