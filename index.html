@@ -43,6 +43,7 @@
   .lbl.shade { border-color: var(--bad); background: rgba(80, 6, 40, .88); } .lbl.shade::before { content: '☠ '; color: var(--bad); }
   .lbl.beacon { border-color: #ffd23f; background: rgba(70, 50, 0, .88); box-shadow: 0 0 18px rgba(255, 210, 63, .6); } .lbl.beacon::before { content: '★ '; color: #ffd23f; }
   .lbl.gift { border-color: #ff8ad8; box-shadow: 0 0 16px rgba(255, 138, 216, .6); } .lbl.gift::before { content: '🎁 '; }
+  .lbl.shop { border-color: #ffd23f; box-shadow: 0 0 16px rgba(255, 210, 63, .6); } .lbl.shop::before { content: '🛒 '; }
   .lbl.lore { border-color: #c9b8ff; background: rgba(40, 24, 80, .9); } .lbl.lore::before { content: '📜 '; }
   .lbl.stone { border-color: #8fe8ff; } .lbl.stone::before { content: '◈ '; color: #8fe8ff; }
   .lbl.bridge::before { content: '≡ '; color: #d9a66b; }
@@ -98,6 +99,14 @@
     font: 600 12px 'Fredoka'; color: var(--next); background: rgba(16,10,38,.9); padding: 3px 8px; border-radius: 8px; }
   body.picking #labels .lbl { opacity: .12; }
   #picker.guard .card { opacity: .55; }
+  #picker .purse { font: 600 13px 'Fredoka'; color: var(--muted); margin: -4px 0 10px; } #picker .purse b { color: #ffd23f; }
+  #picker .card .price { font: 700 13px 'Fredoka'; color: #ffd23f; margin-bottom: 6px; }
+  #picker .card.poor .price { color: var(--bad, #ff6b8a); } #picker .card.poor { opacity: .6; }
+  #picker .card .tag { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); font: 700 10px 'Fredoka'; font-style: normal; letter-spacing: .1em;
+    padding: 2px 8px; border-radius: 999px; background: #3a2d7a; color: #cfc6f2; white-space: nowrap; }
+  #picker .card .tag.only { background: #ff5ad1; color: #1b1240; } #picker .card .tag.keep { background: #ffd23f; color: #1b1240; }
+  #picker .card.leave { width: 110px; align-self: center; }
+  body.golden #score { color: #ffd23f; text-shadow: 0 0 18px rgba(255,210,63,.7); }
   #powers { margin-top: 3px; font-size: 15px; letter-spacing: 4px; } #powers small { font-size: 10px; color: var(--next); letter-spacing: 0; }
   #miniHud { position: fixed; left: 50%; top: 9%; transform: translateX(-50%); text-align: center; pointer-events: none; z-index: 4; }
   #miniHud:empty { display: none; }
@@ -509,7 +518,7 @@ const hopTime = () => 0.25 + 4.5 / pace;                         // expected sec
 const gentle = () => clamp((25 - wpmOf(pace)) / 10, 0, 1);
 const tide = () => 1 + Math.pow(playTime * (1 - 0.6 * gentle()) / 420, 1.4);   // the void speeds up for everyone (slower for beginners)
 const speedBonus = cps => clamp(Math.pow(cps * 12 / 40, 1.2), 0.3, 4); // 40 WPM = ×1
-const paceBonus = () => speedBonus(pace);
+const paceBonus = () => speedBonus(pace) * (boons.golden > 0 ? 2 : 1);   // Golden Hour doubles every point
 function recordWord(len) {
   const dt = Math.max(0.15, playTime - wordT0);
   const cps = Math.min(len / dt, pace * 1.6 + 0.5);              // ignore freak bursts
@@ -950,12 +959,12 @@ function ensureWorld(cq, cr, safe = false) {
         if (trng() < holeChance(q, r)) continue;
       }
       if (!isSafe && type === 'plain') {
-        const roll = trng();
+        const roll = trng(), cl = boons.clover ? 0.07 : 0;   // Lucky Clover: twice the gems
         if (roll < 0.03) type = 'stone';
-        else if (roll < 0.10) type = 'gem';
-        else if (roll < 0.115) type = 'time';
-        else if (roll < 0.123) type = 'heart';
-        else if (roll < 0.133) type = 'lore';
+        else if (roll < 0.10 + cl) type = 'gem';
+        else if (roll < 0.115 + cl) type = 'time';
+        else if (roll < 0.123 + cl) type = 'heart';
+        else if (roll < 0.133 + cl) type = 'lore';
       }
       const spireHex = atSpire && spires.some(([sq, sr]) => sq === q && sr === r);
       createTile(q, r, spireHex ? 'road' : type, { flat: (isSafe && d === 0) || spireHex || road, bare: (isSafe && d === 0) || spireHex || road });
@@ -1083,11 +1092,15 @@ const ITEMS = [
   { slot: 'pet', id: 'dragon', name: 'Baby Dragon', why: 'Broke 2 Wardens in total', life: true, test: (r, L) => L.wardens >= 2 },
   { slot: 'back', id: 'trident', name: 'Trident', why: 'Defeated the Leviathan', test: r => r.leviathan >= 1 },
   { slot: 'back', id: 'jetpack', name: 'Jetpack', why: 'Reached a 120 WPM pace', test: r => r.peakWpm >= 120 },
+  // only from the Wandering Shop: never earned, only bought (or, the moth, hatched from a Mystery Box)
+  { slot: 'head', id: 'fez', name: "Merchant's Fez", why: 'Bought at the Wandering Shop', shop: true, test: () => false },
+  { slot: 'body', id: 'goldchain', name: 'Gold Chain', why: 'Bought at the Wandering Shop', shop: true, test: () => false },
+  { slot: 'pet', id: 'moth', name: 'Moth', why: 'Flew out of a Mystery Box', shop: true, test: () => false },
 ];
 const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 const rankOf = id => ITEMS.findIndex(i => i.id === id);
 const HEAD_ICON = { cap: '🧢', beanie: '🧶', bucket: '👒', party: '🎉', bunny: '🐰', flowers: '🌸', chef: '👨‍🍳', cowboy: '🤠', headphones: '🎧',
-  mushroom: '🍄', explorer: '🧭', tophat: '🎩', pirate: '🏴‍☠️', propeller: '🚁', gradcap: '🎓', antlers: '🦌', viking: '🪓', crown: '👑', halo: '😇', wizard: '🧙', flame: '🔥' };
+  mushroom: '🍄', explorer: '🧭', tophat: '🎩', pirate: '🏴‍☠️', propeller: '🚁', gradcap: '🎓', antlers: '🦌', viking: '🪓', crown: '👑', halo: '😇', wizard: '🧙', flame: '🔥', fez: '🛍' };
 
 // lifetime stats (for lifetime goals)
 let life = { runs: 0, hops: 0, letters: 0, wardens: 0, stones: 0, shades: 0, spaceHops: 0, gems: 0, bridges: 0, days: [] };
@@ -1532,6 +1545,36 @@ function buildItem(id) {
       for (const x of [-0.15, 0, 0.15]) add(new THREE.ConeGeometry(0.04, 0.28, 5), gold, x, 0.72, 0, tr);
       break;
     }
+    case 'fez': {
+      head(); const red = M(0xc8102e);
+      add(cyl(0.2, 0.25, 0.32), red, 0, 0.13, 0);
+      add(cyl(0.2, 0.2, 0.02), M(0xa00d25), 0, 0.29, 0);
+      add(cyl(0.008, 0.008, 0.2, 4), M(0x1b1726), 0.1, 0.22, 0).rotation.z = -0.5;
+      add(sph(0.045), M(0x1b1726), 0.16, 0.1, 0);
+      g.rotation.z = 0.1;
+      break;
+    }
+    case 'goldchain': {
+      const gold = M(0xffc83d, { metalness: .85, roughness: .2, emissive: 0x553300 });
+      add(new THREE.TorusGeometry(0.31, 0.022, 6, 28), gold, 0, 0.3, 0.02).rotation.x = Math.PI / 2 - 0.45;
+      const coin = add(cyl(0.1, 0.1, 0.025, 20), gold, 0, 0.13, 0.36); coin.rotation.x = Math.PI / 2 - 0.3;
+      add(new THREE.BoxGeometry(0.03, 0.11, 0.01), M(0xa77400), 0, 0.13, 0.385).rotation.x = -0.3;
+      break;
+    }
+    case 'moth': {
+      const fuzz = M(0xd9cfb8), wingC = M(0xf3ead7, { roughness: .9 });
+      add(sph(0.08), fuzz, 0, 0, 0).scale.set(0.8, 0.8, 1.6);
+      add(sph(0.07), fuzz, 0, 0.02, 0.12);
+      for (const s of [-1, 1]) {
+        add(sph(0.018), M(0x1b1240), 0.035 * s, 0.05, 0.17);
+        add(cyl(0.004, 0.004, 0.12, 3), M(0x6b5a3a), 0.03 * s, 0.11, 0.15).rotation.z = -0.4 * s;
+      }
+      const wings = [-1, 1].map(s => { const w = new THREE.Group(); w.position.set(0.04 * s, 0.03, 0); g.add(w);
+        const m = add(sph(0.13), wingC, 0.12 * s, 0, 0, w); m.scale.set(1.2, 0.12, 1); return [w, s]; });
+      g.userData.tick = () => wings.forEach(([w, s]) => { w.rotation.z = s * Math.sin(clock * 22) * 0.7; });
+      g.userData.fly = true;
+      break;
+    }
     case 'jetpack': {
       const metal = M(0xb8c0d0, { metalness: .7, roughness: .3 });
       const flames = [];
@@ -1743,11 +1786,15 @@ function renderPicker() {
   const el = $('#picker');
   if (!picking) { el.classList.add('hidden'); el.innerHTML = ''; return; }
   el.classList.remove('hidden');
+  if (picking.shop) { renderShop(el); return; }
   el.innerHTML = `<div class="ptitle">CHOOSE A POWER <span>· type its name</span></div><div class="cards">` + picking.cards.map(k => {
     const p = POWERS[k], lv = powers[k] || 0;
     return `<div class="card" data-word="${k}"><div class="pi">${p.icon}</div><b>${p.name}${lv ? ` <small>${lv + 1}</small>` : ''}</b>` +
       `<p>${p.desc}</p><div class="pw"></div></div>`;
   }).join('') + `</div>`;
+  placePicker(el);
+}
+function placePicker(el) {
   const P = player.g.position, [px, py] = project(P.x, P.y, P.z);
   el.style.left = px + 'px'; el.style.top = (py - 70) + 'px';
   el.classList.remove('settled'); setTimeout(() => el.classList.add('settled'), 600);   // slide in once, then hold still
@@ -1768,7 +1815,8 @@ function pickType(ch) {
   if (!picking.cards.some(k => k.startsWith(cand))) { sfx.err(); return; }
   picking.buf = cand; sfx.key(cand.length - 1);
   const done = picking.cards.find(k => k === cand);
-  if (done) choosePower(done); else updatePicker();
+  if (done && picking.shop) shopBuy(done);
+  else if (done) choosePower(done); else updatePicker();
 }
 function choosePower(k) {
   powers[k] = (powers[k] || 0) + 1; questEvent('power');
@@ -1782,6 +1830,166 @@ function choosePower(k) {
   player.squash = 1; player.fuseMax = computeFuse(); player.fuse = player.fuseMax;   // a fresh start after choosing
   wordT0 = playTime;
   hud();
+}
+/* ================================================================
+   THE WANDERING SHOP — now and then a little market stall turns up on a
+   nearby hex. Hop onto it and the world waits while you browse: type an
+   item's name to buy it with your points (yes, your score: spending is a
+   bet that it pays you back). Some things are sold nowhere else.
+   ================================================================ */
+const SHOP_FORCE = new URLSearchParams(location.search).has('shop');   // ?shop brings the stall early, for playtesting (?shop=5000: once you have 5,000)
+const SHOP_FORCE_AT = +(new URLSearchParams(location.search).get('shop')) || 0;
+const SHOP = {   // store-only goods. kind: 'boon' lasts this run, 'wear' is yours forever
+  feather: { icon: '🪶', name: 'Phoenix Feather', desc: 'Lose your last heart and rise again with one. Once.', base: 1500, kind: 'boon' },
+  piggy: { icon: '🐷', name: 'Piggy Bank', desc: 'Pays back 2½× at the next Spire. Fall first and it\'s gone.', base: 800, kind: 'boon' },
+  clover: { icon: '🍀', name: 'Lucky Clover', desc: 'Gems turn up twice as often for the rest of the run', base: 700, kind: 'boon' },
+  candle: { icon: '🕯', name: 'Steady Candle', desc: 'Your next 6 typos don\'t cost any streak', base: 400, kind: 'boon' },
+  golden: { icon: '☀', name: 'Golden Hour', desc: 'Every point counts double for 45 seconds', base: 1000, kind: 'boon' },
+  mystery: { icon: '❓', name: 'Mystery Box', desc: 'Could be anything. Probably good. Probably.', base: 400, kind: 'boon' },
+  fez: { icon: '🛍', name: "Merchant's Fez", desc: 'A hat you can\'t earn. Yours for good.', base: 3000, kind: 'wear' },
+  chain: { icon: '📿', name: 'Gold Chain', desc: 'Pure swagger. Yours for good.', base: 5000, kind: 'wear', item: 'goldchain' },
+};
+const SHOP_QUIPS = ['Points in, power out.', 'No refunds. The void insists.', 'Browse all you like. The void will wait.', 'Fresh from the far islands!',
+  'Everything must go. Including you, eventually.', 'Type it, it\'s yours.'];
+let boons = {}, shopTile = null, lastShopAt = 0;
+if (SHOP_FORCE) window.__shop = () => ({ tile: shopTile && [shopTile.q, shopTile.r, shopTile.label?.className, hdist(shopTile.q, shopTile.r, player.tile.q, player.tile.r)], playTime, score });   // playtesting aid
+const ownsWear = k => wardrobe.unlocked.includes(SHOP[k].item || k);
+function shopPrice(k) {
+  if (k === 'leave') return 0;
+  if (POWERS[k]) return Math.round(450 * ((powers[k] || 0) + 1) * (1 + 0.3 * spireLeg) / 50) * 50;
+  const s = SHOP[k];
+  return s.kind === 'wear' ? s.base : Math.round(s.base * (1 + 0.3 * spireLeg) / 50) * 50;   // run goods cost more as the run goes on
+}
+function shopStock() {
+  const shuffle = a => a.sort(() => Math.random() - 0.5);
+  const pw = shuffle(Object.keys(POWERS).filter(k => k !== 'heart' && (powers[k] || 0) < POWERS[k].max)).slice(0, 1);
+  const boon = shuffle(['feather', 'piggy', 'clover', 'candle', 'golden'].filter(k =>
+    !(k === 'feather' && boons.feather) && !(k === 'piggy' && boons.piggy) && !(k === 'clover' && boons.clover))).slice(0, 2);
+  const wear = shuffle(['fez', 'chain'].filter(k => !ownsWear(k)));
+  return [...pw, ...boon, wear.length && Math.random() < 0.6 ? wear[0] : 'mystery', 'leave'];
+}
+const stallMats = { wood: new THREE.MeshStandardMaterial({ color: 0x9a6a3a, roughness: .8, flatShading: true }),
+  a: new THREE.MeshStandardMaterial({ color: 0xff5ad1, roughness: .6, flatShading: true }), b: new THREE.MeshStandardMaterial({ color: 0xfff1d6, roughness: .6, flatShading: true }),
+  coin: new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xaa7a00, emissiveIntensity: .6, metalness: .6, roughness: .25 }) };
+function makeStall() {
+  const g = new THREE.Group();
+  const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+  box(0.9, 0.32, 0.32, stallMats.wood, 0, 0.16, -0.32);   // counter
+  for (const x of [-0.42, 0.42]) box(0.05, 1.0, 0.05, stallMats.wood, x, 0.5, -0.32);
+  for (let i = 0; i < 6; i++) box(0.16, 0.05, 0.5, i % 2 ? stallMats.b : stallMats.a, -0.4 + i * 0.16, 1.02, -0.26).rotation.x = 0.35;   // striped awning
+  const sign = new THREE.Group(); sign.position.set(0, 1.45, -0.3); g.add(sign); g.userData.coin = sign;   // a gold coin spins over the stall
+  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 20), stallMats.coin); coin.rotation.x = Math.PI / 2; sign.add(coin);
+  for (const [x, c] of [[-0.25, 0x5ce1ff], [0, 0x7dffb0], [0.25, 0xff5ad1]]) {   // wares on the counter
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .4, flatShading: true }));
+    m.position.set(x, 0.4, -0.3); g.add(m);
+  }
+  return g;
+}
+function maybeSpawnShop() {
+  if (shopTile && tiles.get(shopTile.k) !== shopTile) { shopTile = null; lastShopAt = playTime; }   // you passed it by
+  if (shopTile || mini || bossActive() || picking) return;
+  const due = SHOP_FORCE ? playTime > 3 && score >= SHOP_FORCE_AT : playTime - lastShopAt > 70 && score >= 500 && Math.random() < 0.05;
+  if (!due) return;
+  const cands = reachableTiles(SHOP_FORCE ? 1 : 5).filter(([t, d]) => d >= (SHOP_FORCE ? 1 : 2) && t.type === 'plain' && !t.item && t !== giftTile && !(beacon && beacon.tile === t));
+  if (!cands.length) return;
+  const [t] = cands[Math.random() * cands.length | 0];
+  t.type = 'shop'; t.stall = makeStall(); t.g.add(t.stall); shopTile = t;
+  tip('shop', '🛒 A shop! Hop onto it to spend your points on upgrades, some sold nowhere else.');
+  [0, 4, 7].forEach((n, i) => tone(660 * 2 ** (n / 12), 0.15, 'triangle', 0.04, 0, i * 0.06));
+}
+function openShop(t) {
+  if (picking || state !== 'play') return;
+  t.type = 'plain'; shopTile = null; lastShopAt = playTime;
+  if (t.stall) { const st = t.stall; t.stall = null; setTimeout(() => t.g.remove(st), 400); }
+  picking = { shop: true, cards: shopStock(), buf: '', guard: 0.7, saved: buffer, quip: SHOP_QUIPS[Math.random() * SHOP_QUIPS.length | 0] };
+  buffer = ''; document.body.classList.add('picking');
+  renderPicker(); $('#picker').classList.add('guard');
+  [0, 4, 7, 12, 7].forEach((n, i) => tone(587 * 2 ** (n / 12), 0.18, 'triangle', 0.05, 0, i * 0.08));
+}
+function shopCard(k) {
+  if (k === 'leave') return `<div class="card leave" data-word="leave"><div class="pi">👋</div><b>Leave</b><p>Back to the run</p><div class="pw"></div></div>`;
+  const it = POWERS[k] || SHOP[k], price = shopPrice(k), lv = powers[k] || 0;
+  const tag = POWERS[k] ? '<i class="tag">POWER</i>' : it.kind === 'wear' ? '<i class="tag keep">KEEP FOREVER</i>' : '<i class="tag only">SHOP ONLY</i>';
+  return `<div class="card${score < price ? ' poor' : ''}" data-word="${k}">${tag}<div class="pi">${it.icon}</div><b>${it.name}${POWERS[k] && lv ? ` <small>${lv + 1}</small>` : ''}</b>` +
+    `<p>${it.desc}</p><div class="price">${score < price ? 'need ' : ''}${price.toLocaleString()} pts</div><div class="pw"></div></div>`;
+}
+function renderShop(el) {
+  el.innerHTML = `<div class="ptitle">🛒 THE WANDERING SHOP <span>· “${picking.quip}” · type to buy · esc leaves</span></div>` +
+    `<div class="purse">You have <b>${score.toLocaleString()}</b> pts</div><div class="cards">` + picking.cards.map(shopCard).join('') + `</div>`;
+  placePicker(el);
+}
+function leaveShop() {
+  const saved = picking.saved;
+  picking = null; document.body.classList.remove('picking'); renderPicker();
+  if (saved && choices.some(t => t.shown && t.shown.startsWith(saved))) { buffer = saved; renderLabels(); }
+  player.fuseMax = computeFuse(); player.fuse = player.fuseMax; wordT0 = playTime;
+  tone(392, 0.15, 'triangle', 0.04);
+  hud();
+}
+function shopBuy(k) {
+  if (k === 'leave') { leaveShop(); return; }
+  const price = shopPrice(k);
+  picking.buf = '';
+  if (score < price) {
+    sfx.err(); toast(`Not enough points: ${(price - score).toLocaleString()} more needed`);
+    updatePicker(); return;
+  }
+  score -= price; R.spent = (R.spent || 0) + price;
+  const P = player.g.position;
+  popup('−' + price.toLocaleString(), P.clone().setY(P.y + 2.2), 'bad');
+  [0, 7, 12, 16, 19].forEach((n, i) => tone(784 * 2 ** (n / 12), 0.12, 'triangle', 0.05, 0, i * 0.04));
+  burst(P.clone().setY(P.y + 1), 0xffd23f, 22, 4, 2);
+  let msg = '';
+  if (POWERS[k]) {
+    powers[k] = (powers[k] || 0) + 1;
+    if (k === 'ward') wardCharges++;
+    msg = POWERS[k].icon + ' ' + POWERS[k].name;
+  } else if (SHOP[k].kind === 'wear') {
+    const id = SHOP[k].item || k;
+    wardrobe.unlocked.push(id); wardrobe.equip[ITEM[id].slot] = id; saveWardrobe(); applyOutfit();
+    player.squash = 1; player.danceT = 1.5;
+    msg = SHOP[k].icon + ' ' + SHOP[k].name + ' · yours to keep';
+  } else msg = grantBoon(k, price);
+  bigPop(msg.toUpperCase(), '#ffd23f', 34);
+  picking.cards = picking.cards.filter(c => c !== k);
+  hud(); renderShop($('#picker'));
+}
+function grantBoon(k, price) {
+  const S = SHOP[k];
+  switch (k) {
+    case 'feather': boons.feather = 1; break;
+    case 'piggy': boons.piggy = Math.round(price * 2.5); break;
+    case 'clover': boons.clover = 1; break;
+    case 'candle': boons.candle = (boons.candle || 0) + 6; break;
+    case 'golden': boons.golden = (boons.golden || 0) + 45; document.body.classList.add('golden'); break;
+    case 'mystery': return openMystery(price);
+  }
+  return S.icon + ' ' + S.name;
+}
+function openMystery(price) {
+  const r = Math.random();
+  if (r < 0.28) {   // the moth. The first one decides to stay.
+    if (!wardrobe.unlocked.includes('moth')) {
+      wardrobe.unlocked.push('moth'); wardrobe.equip.pet = 'moth'; saveWardrobe(); applyOutfit();
+      toast('🦋 A moth flies out… and decides to stay. New pet!'); return '🦋 A moth! New pet';
+    }
+    toast('🦋 A moth flies out. Rude.'); return '🦋 Just a moth';
+  }
+  if (r < 0.55) { const pts = price * 3; score += pts; return '💰 Jackpot +' + pts.toLocaleString(); }
+  if (r < 0.7 && hearts < MAX_HEARTS) { hearts++; sfx.heart(); return '♥ A spare heart'; }
+  const pool = ['feather', 'clover', 'candle', 'golden'].filter(k => !(k === 'feather' && boons.feather) && !(k === 'clover' && boons.clover));
+  const k = pool[Math.random() * pool.length | 0];
+  grantBoon(k, 0);
+  return '❓ → ' + SHOP[k].icon + ' ' + SHOP[k].name;
+}
+function boonsHTML() {
+  const b = boons, out = [];
+  if (b.feather) out.push(`<span title="Phoenix Feather: rise again once">🪶</span>`);
+  if (b.piggy) out.push(`<span title="Piggy Bank: ${b.piggy.toLocaleString()} at the next Spire">🐷</span>`);
+  if (b.clover) out.push(`<span title="Lucky Clover: more gems">🍀</span>`);
+  if (b.candle) out.push(`<span title="Steady Candle: typos left that cost no streak">🕯<small>${b.candle}</small></span>`);
+  if (b.golden > 0) out.push(`<span title="Golden Hour: double points">☀<small>${Math.ceil(b.golden)}</small></span>`);
+  return out.join('');
 }
 const inZap = (t, w) => [...shades, ...critters].some(s => hdist(s.q, s.r, t.q, t.r) <= zapRange(w));
 const laserGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); laserGeo.rotateX(Math.PI / 2);   // unit beam along +z
@@ -2873,7 +3081,7 @@ function hud() {
   pe.textContent = `⚡ ${wpmOf(pace)} WPM · ×${pb.toFixed(1)} pts`;
   pe.className = pb >= 2 ? 'blaze' : pb >= 1 ? 'fast' : '';
   $('#powers').innerHTML = Object.entries(powers).map(([k, n]) =>
-    `<span title="${POWERS[k].name}">${POWERS[k].icon}${k === 'ward' ? `<small>${wardCharges}/${n}</small>` : n > 1 ? `<small>${n}</small>` : ''}</span>`).join('');
+    `<span title="${POWERS[k].name}">${POWERS[k].icon}${k === 'ward' ? `<small>${wardCharges}/${n}</small>` : n > 1 ? `<small>${n}</small>` : ''}</span>`).join('') + boonsHTML();
   $('#cbar').style.width = (m >= 8 ? 100 : (streak % 6) / 6 * 100) + '%';
   let h = '';
   for (let i = 0; i < Math.max(3, hearts); i++) h += i < hearts ? '♥' : '<span class="e">♥</span>';
@@ -3294,6 +3502,10 @@ function reachSpire() {
   sinkingSpires.push({ g: spireTower.g, t: 0 });
   spireTower = buildSpire(...currentSpire());
   wardCharges = powers.ward || 0;   // wards recharge at every Spire
+  if (boons.piggy) {   // the Piggy Bank pays out
+    const pay = boons.piggy; boons.piggy = 0; score += pay;
+    setTimeout(() => { bigPop('🐷 PIGGY BANK +' + pay.toLocaleString(), '#ff8ad8', 40); sfx.gem(); }, 900);
+  }
   hud();
   pendingPowers++;
 }
@@ -3320,10 +3532,11 @@ function makeGift() {
 }
 if (MINI_FORCE) window.__giftXY = () => giftTile ? project(giftTile.x, topOf(giftTile), giftTile.z) : null;   // playtesting aid
 function maybeSpawnGift() {
+  if (giftTile && !mini && tiles.get(giftTile.k) !== giftTile) giftTile = null;   // passed it by: another can come
   if (mini || giftTile || bossActive() || picking) return;
   const due = MINI_FORCE ? playTime > 2 : playTime - lastMiniAt > 75 && Math.random() < 0.04;
   if (!due) return;
-  const cands = reachableTiles(5).filter(([t, d]) => d >= 2 && t.type === 'plain' && !t.item && !(beacon && beacon.tile === t));
+  const cands = reachableTiles(5).filter(([t, d]) => d >= 2 && t.type === 'plain' && !t.item && t !== shopTile && !(beacon && beacon.tile === t));
   if (!cands.length) return;
   const [t] = cands[Math.random() * cands.length | 0];
   t.type = 'gift'; t.giftMesh = makeGift(); t.g.add(t.giftMesh); giftTile = t;
@@ -3881,7 +4094,8 @@ function land() {
   if (t.item) collect(t);
   if (t.type === 'lore' && t.loreIdx != null && !t.read) { t.read = true; readLore(t); }
   if (t.type === 'gift' && !mini) { startMinigame(t); return; }
-  maybeSpawnGift();
+  if (t.type === 'shop') { openShop(t); hud(); return; }
+  maybeSpawnGift(); maybeSpawnShop();
   const [sq, sr] = currentSpire();
   if (t.q === sq && t.r === sr) reachSpire();
   if (powers.magnet) for (const [dq, dr] of DIRS) { const n = tiles.get(key(t.q + dq, t.r + dr)); if (n && n.item && n.state === 'solid') collect(n); }
@@ -3929,8 +4143,9 @@ function requestHop(t) {
 
 function typeError() {
   errors++;
-  // a typo costs half your streak (not all of it) and no time
-  const lost = Math.ceil(streak / 2);
+  // a typo costs half your streak (not all of it) and no time; a Steady Candle saves it
+  const lost = boons.candle > 0 && streak ? 0 : Math.ceil(streak / 2);
+  if (boons.candle > 0 && streak) { boons.candle--; const P = player.g.position; popup('🕯 steady', P.clone().setY(P.y + 1.8), 'time'); }
   if (lost) {
     streak -= lost;
     if (lost >= 3) { const P = player.g.position; popup(`−${lost} streak`, P.clone().setY(P.y + 1.8), 'bad'); }
@@ -3943,6 +4158,10 @@ function typeError() {
 function loseHeart() {
   if (bossActive()) boss.damaged = true;
   hearts--; breakStreak(); shakeAmt = 0.7; flash(); sfx.hurt(); hud();
+  if (hearts <= 0 && boons.feather) {   // Phoenix Feather: rise again
+    boons.feather = 0; hearts = 1; hud();
+    const P = player.g.position; bigPop('🪶 PHOENIX!', '#ffb13b', 56); burst(P.clone().setY(P.y + 1), 0xffb13b, 40, 6, 3); sfx.zone();
+  }
   if (hearts <= 0) { gameOver(); return false; }
   player.invuln = 2;
   return true;
@@ -4020,6 +4239,7 @@ function startGame() {
   clearGhosts();
   if (mini) { scene.remove(mini.root); mini.cleanup?.(); mini = null; document.body.classList.remove('mini'); $('#miniHud').innerHTML = ''; $('#miniLabels').innerHTML = ''; }
   giftTile = null; lastMiniAt = 0;
+  shopTile = null; lastShopAt = 0; boons = {}; document.body.classList.remove('golden');
   powers = {}; wardCharges = 0; picking = null; pendingPowers = 0; document.body.classList.remove('picking'); renderPicker();
   R = { regions: [], spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
   // Every run starts slow (~16 WPM, gentle mode nearly on) and only speeds up as the player proves faster.
@@ -4301,6 +4521,7 @@ addEventListener('keydown', e => {
   }
   if (picking) {
     e.preventDefault();
+    if (picking.shop && e.key === 'Escape') { leaveShop(); return; }
     if (picking.guard > 0) return;
     if (e.key === 'Backspace') { picking.buf = picking.buf.slice(0, -1); updatePicker(); }
     else if (latinKey(e)) pickType(latinKey(e));
@@ -4369,6 +4590,11 @@ function update(dt) {
   if (playing) {
     playTime += dt;
     if (slowmo > 0) { slowmo -= dt; if (slowmo <= 0) document.body.classList.remove('slow'); }
+    if (boons.golden > 0) {
+      const was = Math.ceil(boons.golden); boons.golden -= dt;
+      if (boons.golden <= 0) { boons.golden = 0; document.body.classList.remove('golden'); toast('☀ Golden Hour is over'); hud(); }
+      else if (Math.ceil(boons.golden) !== was) hud();
+    }
   }
   const frozen = state === 'paused' || !!picking;
   const ts = slowmo > 0 ? 0.45 : 1;
@@ -4380,6 +4606,7 @@ function update(dt) {
         t.rise = Math.min(1, t.rise + dt / t.riseDur);
         t.g.position.y = t.baseY - 9 * (1 - easeOutBack(t.rise));
       } else t.g.position.y = t.baseY + Math.sin(clock * 0.8 + t.phase) * 0.025;
+      if (t.stall) t.stall.userData.coin.rotation.y += dt * 2.5;
       if (t.item) { t.item.rotation.y += dt * 2; t.item.position.y = 0.8 + Math.sin(clock * 3 + t.phase) * 0.08; }
       if (t.state === 'crumble') {
         t.crumble -= dt;
