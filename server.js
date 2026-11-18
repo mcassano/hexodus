@@ -196,7 +196,7 @@ async function api(req, res, url) {
   return send(res, 404, { error: 'not found' });
 }
 
-let page = null;
+let page = null, langs = null;
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
@@ -205,6 +205,11 @@ const server = http.createServer(async (req, res) => {
       page ??= await fs.readFile(path.join(ROOT, 'index.html'));
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
       return res.end(page);
+    }
+    if (req.method === 'GET' && url.pathname === '/langs.js') {
+      langs ??= await fs.readFile(path.join(ROOT, 'langs.js'));
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' });
+      return res.end(langs);
     }
     if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok'); }
     res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found');

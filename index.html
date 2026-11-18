@@ -255,6 +255,13 @@
     border: 1px solid rgba(255,255,255,.2); color: #cfc6f2; background: rgba(255,255,255,.05); user-select: none; }
   .chip:hover { background: rgba(255,255,255,.12); } .chip b { color: #fff; } .chip.on { border-color: var(--good); } .chip.on b { color: var(--good); }
   .chip span { color: var(--muted); font-size: 11px; letter-spacing: .08em; }
+  .langs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-height: 56vh; overflow-y: auto; text-align: left; pointer-events: auto; padding: 2px; }
+  .lang { padding: 6px 9px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.04); cursor: pointer; pointer-events: auto; min-width: 0; }
+  .lang:hover, .lang.sel { background: rgba(255,255,255,.14); } .lang.on { border-color: var(--good); }
+  .lang b { display: block; color: #fff; font-size: 15px; } .lang span { display: block; color: var(--muted); font-size: 11px; letter-spacing: .06em; }
+  .lang em { display: block; font-style: normal; font-size: 11px; color: #cfc6f2; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 560px) { .langs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  ruby { ruby-position: over; } rt { font: 600 12px system-ui, sans-serif; letter-spacing: 0; color: #d9d2ff; opacity: .85; padding-bottom: 1px; }
   .letters { margin: -4px 0 12px; font-size: 14px; color: #e8e2ff; } .letters b { color: var(--next); letter-spacing: .05em; }
   .letters span { font-size: 13px; color: var(--good); } .letters span b { color: var(--good); }
   .streakDays { color: #ffb347; }
@@ -330,12 +337,13 @@
 </script>
 <script type="module">
 import * as THREE from 'three';
+import { LANGS } from './langs.js';
 
 /* ================================================================
    WORDS
    ================================================================ */
 // ~3,500 common words in three length tiers: 3-4, 5-6 and 7-9 letters.
-const WORDS = [
+const EN_WORDS = [
 `able ace acre act add age ago aid aim air all and ant ape apt aqua arc arch arm art ash ask ate atom aunt avid away awe axe axle baby back bad bag bake bald ball ban band bank bar barn bash bat bath bay beam bean bear beat bed bee beef beg bell belt bend best bet bib bid big bike bin bird bit bite blue blur boat body bold bolt bone book boom boot bow bowl box boy brag bray brim buck bud bug bulb bump bun bunk burn bus bush busy but buy buzz bye cab cafe cage cake calf call calm camp can cane cap cape car card care cart case cash cast cat cave cell chef chin chip chop city clam clap claw clay clip club clue coal coat cob cod code cog coin cold comb cone cook cool cope cord core corn cost cot cow coy cozy crab crew crib crop crow cry cub cube cue cuff cup cure curl cut cute dab dad dam dame damp dare dark dart dash data date dawn day deal dear deck deep deer den desk dew dial dice did dig dim dime din dine dip dish disk dive dock doe does dog doll dome done door dose dot dove down doze drag draw drip drop drum dry dub duck dud due duel dug dune dusk dust duty dye each ear earn ease east easy eat ebb echo edge eel egg elf elk elm emu end epic era eve even ever ewe exam exit eye face fact fade fair fake fall fame fan fang far farm fast fat fawn fax fear fed fee feed feel fern fest few fib fig file fill film fin find fine fir fire firm fish fist fit five fix flag flap flat flaw flea flew flip flow fly foam foe fog foil fold folk fond font food fool foot fork form fort foul four fowl fox free frog from fry fuel full fume fun fund fur fuse fuzz gab gain gal gale game gap gas gate gave gaze gear gem get gift gig glad glee glow glue gnu goal goat gold golf gone good gown grab gray grew grid grin grip grit grow gulf gull gum gush gust gut guy gym had half hall halo ham hand hang hare harp has hat hawk hay haze head heal heap hear heat heel held helm help hem hen her herb herd here hero hex hid hide high hike hill him hint hip hit hive hog hold hole home hood hoof hook hoop hop hope horn hose host hot hour how hub hue hug huge hula hum hump hunt hush husk hut ice icon icy idea idle ill imp inch ink inn ion iris iron isle item ivy jab jade jag jail jam jar jaw jay jazz jeep jest jet jig job jog jolt jot joy jug jump june junk just keen keep keg kelp ken kept key kick kid kin kind king kiss kit kite kiwi knee knit knob knot know lab lace lad lady lag lake lamb lamp land lane lap lark last late lava law lawn lay lazy lead leaf leak lean leap led left leg lend lens let lid life lift like lily lime line link lion lip list lit live load loaf loan lock loft log logo long look loop lot loud love low luck lump lung lure lush mad mail main make malt man mane many map mare mask mast mat math may maze meal mean meat meet melt men menu mesh met mice mild milk mill mime mind mine mint mist mitt mix moat mob mode mold mole mom monk mood moon moor mop moss moth move much mud mug mule muse mush must myth nab nag nail name nap navy near neat neck need nest net new news next nib nice nine nip nod node noon nor norm nose not note noun now nut oak oar oat oath obey odd odor off oil oink okay old omen once one only onto open opt orb ore our out oval oven over owl own pace pack pad page paid pail pain pair pal palm pan park part pass past pat path paw pay pea peak pear peel peer peg pen pent pep perk pest pet pick pie pier pig pike pile pill pin pine pink pipe pit plan play plot plow plug plum plus ply pod poem poet pole pond pony pool poor pop pork port pose post pot pour pray prey pro prop puck puff pug pull pulp pump pun punk pup pure push put quay quiz race rack raft rag rage raid rail rain rake ram ramp ran rang rank rap rare rash rat rate rave raw ray read real red reed reef reel rely rent rest rib rice rich rid ride rig rim ring rink riot rip ripe rise risk road roam roar rob robe rock rod rode role roll roof room root rope rose rosy rot row rub ruby rude rug rule run rung rush rust rut rye sad safe sag saga sage said sail sake sale salt same sand sang sap sash sat save saw say scan sea seal seam seat seed seek seem seen self sell send set sew shed shin ship shoe shop shot show shut shy sick side sift sigh sign silk sing sink sip sir sit site six size ski skip sky slab sled slid slim slip slot slow slug sly snap snow soak soap soar sob sock sod sofa soft soil sold sole solo some son song soon sort soul soup sour sow soy spa span spin spot spur spy stag star stay stem step stew stir stop sub such suit sulk sum sun sung sunk sure surf swan swap sway swim tab tack tact tag tail take tale talk tall tame tan tank tap tape tar task taxi tea team tear teen tell ten tend tent term test text than that thaw them then they thin this tick tide tidy tie tile till time tin tint tiny tip tire toad toe toes tofu told toll tomb ton tone too tool top toss tour tow town toy tram trap tray tree trek trim trio trip trot true try tub tube tuck tuft tug tuna tune turf turn tusk twig twin two type undo unit upon urge urn use used user vale van vane vary vase vast vat veil vein vent verb very vest vet veto vibe view vine visa void volt vote vow wade wag wage wail wait wake walk wall wand want war ward warm warn wart was wash wasp watt wave wavy wax waxy way weak wear web wed weed week well went west wet what when whip whiz who why wide wife wig wild will wilt win wind wing wink wipe wire wise wish wit with wok woke wolf won woo wood wool word wore work worm wrap wren yak yam yap yard yarn yawn year yell yes yet yeti yew yip yoga yolk your yurt zany zap zen zero zest zig zinc zip zone zoo zoom`,
 `absorb accent access acorn across action active actor actual adapt adjust admire adobe adult advice afford afraid agenda agent agile alarm album alert algae alien alley allow alloy almond alpha alpine always amber amble amigo amount ample anchor angel angle angry animal ankle annual answer anthem apiece appeal apple apron arcade archer arctic arena argue arisen armful armor aroma around arrive arrow artist ascend aside asleep aspect asset assign assist assure atlas attack attend attic audio august author autumn avenue avoid awake awaken award aware bacon badge bagel baker bakery ballet bamboo banana bandit banjo banner barge barley barrel basil basin basket batch battle beach beacon beads beagle beard beast beauty beaver become bedbug before begin behave behind being belly belong bench berry beside better beyond bigger binder bingo birch birth bishop bison bitter black blade blame bland blank blast blaze blazer blend bless blimp blind blink bliss block bloom blouse blown bluff blunt blush board boast bobcat bonnet bonus boost booth border bored borrow bottle bottom bounce bound bounty bowtie boxer brain brake branch brand brass brave bread break breed breeze brick bride bridge brief bright brine bring brink brisk broad broil broke broken bronze brook broom broth brown brush bubble bucket buckle buddy budget buffet buggy build built bunch bundle bunker bunny burden burger burrow burst butler butter button buzzer cabin cable cacao cactus cadet camel cameo camera campus canal candle candy canoe canon canopy canyon cargo carol carpet carrot carry carve cashew castle casual catch catnip cattle caught cause cedar celery cellar cement center cereal chain chair chalk champ chance change chant chapel charge charm chart chase cheap check cheek cheer cheese cherry chess chest chick chief child chili chill chimp chirp choir chord chore chorus chunk church cider cinch cinema circle circus citrus civic claim clamp clash clasp class clean clear clerk clever click client cliff climax climb cling cloak clock close closet cloth cloud clove clover clown coach coarse coast cobra cobweb cocoa cocoon coffee collar column combat comedy comet comic common copper coral corner cosmic costly cotton couch cough count county couple course court cousin cover cowboy coyote crack craft crane crash crate crawl crayon crazy cream create credit creek crest crisp crowd crown cruise crumb crunch crust cubic cuddle curly curve custom cycle cymbal dagger daily dairy daisy damage dance dancer dandy danger daring dazzle debate decade decal decay decent decide decor defend degree delay delete delta demand denim dental depend depth derby desert design detail device diary digit diner dingo dinner direct disco ditch diver divide dizzy doctor dodge dollar domain donkey donor donut double dough draft dragon drain drama drank drape drawer dream dress dried drift drill drink drive driven droop drove dryer duster dusty dwarf eager eagle early earth easel easily eaten eating eclair edict effect effort eight eighth elbow elder elect eleven elfin elite elves email embark ember emerge empire empty enable endure energy engine enjoy enough ensure enter entire entry envoy equal equate equip erase error escape essay estate event every evolve exact exceed except excuse exist expand expect expert export expose extend extra fable fabric facing factor faint fairy faith falcon false family famous fancy fargo fasten father faucet feast fellow female fence fender ferret ferry fetch fever fiber fiddle field fiery fifth fifty fight figure filter final finger finish first fiscal flake flame flank flare flash flask flavor fleet flesh flick flight fling flint float flock flood floor floppy flour flower fluff fluffy fluid flute flying focus foggy follow forbid force forest forge forget formal forth forty forum fossil foster found frame fresh fridge friend fries frill fringe frisk frock front frost froze frozen fruit fruity fudge fully fungi funny future gadget galaxy gallon gamble garage garden garlic gather gauge gecko genie gentle gerbil ghost giant giddy giggle ginger gizmo glade glare glass gleam glide glider global globe gloom glory gloss glossy glove gnome goblin golden goose gopher gossip gourd grace grade grain grand grant grape graph grasp grass grassy grave gravel gravy graze great greed green greet grill grind groan groom groove ground group grove growl grown growth guard guess guest guide guild guitar gutter habit hairy hammer hamper handle hangar happen happy harbor hardy harsh haste hatch haven hazel heart hearty heater heavy hedge hefty hello helmet herald hermit heron hiccup hidden hiking hippo hobby hockey hollow honest honey honor hoodie hooray hopper horror horse hostel hotdog hotel hound hourly house hover howdy huddle human humble humid humor hunter hurdle husky hybrid hyena icicle igloo ignite image impact import inbox income indeed index indoor infant inform injury inlet input insect inside invent irony island itself ivory jacket jaguar jelly jersey jewel jiffy jigsaw jingle jockey joint joker jolly joyful judge juice juicy jumble jumbo jumpy jungle junior kayak kebab kennel kettle kidney kindle kitten kitty knack knead kneel knife knight knock koala label ladder ladies lagoon lambda lament lance laptop large laser lasso latch latest laugh launch lawyer layer leader leafy league learn lease leash least leave ledge legend lemon lemony length lentil lesson letter level lever light lilac limit linen liner liquid listen litter little lizard lobby locate locket lodge lofty logic loose lotion lotus lovely lucky lunar lunch lyric macaw magic magma magnet maiden major maker mallet mammal manage mango manner manor maple marble march margin market marsh marvel mascot match mayor meadow medal medium melody melon member memory mentor mercy merger merit merry metal meteor meter method middle midst might mighty mimic minor minty minute mirror mirth mitten mobile model modern modest molar moment money monkey month moody moose mosaic mostly mother motion motor motto mound mount mouse mouth movie muddy muffin mural muscle museum music mutter mystic nacho napkin narrow nation nature naval nearby nearly needle nephew nerve never newly nibble nickel niece night nimble ninja noble noise noodle normal north notch notice novel nudge nugget number nurse nutmeg nutty nylon oasis object oblige ocean office olive omega omelet onion online option orange orbit orchid order organ origin otter ought ounce outer outfit outlaw owner oxide oxygen oyster ozone packet paddle paint palace panda panel panic pansy pantry paper parade parcel parent parka parrot party pasta paste pastel patch pause peace peach peanut pearl pebble pecan pedal pencil penny people pepper perch peril period permit person petal phase phone photo piano pickle picnic piece pigeon pillar pillow pilot pinch piney pirate pixel pizza place plaid plain plane planet plank plant plate plaza plenty pluck plume plump plush poach pocket poetry point polar police polish poppy porch potato pouch pound powder power prance prank press pretty price pride prime prince print prism prize probe profit prong proof proud prune public puddle puffin pullet pulsar pulse pumice punch pupil puppet puppy purple purse puzzle python quack quail quake qualm queen query quest quick quiet quill quilt quirk quiver quota quote rabbit racket radar radio radish raisin rally ranch random range ranger rapid rarely rather rattle raven razor reach react ready realm rebel recap recipe record reduce refuse region reign relate relax relay relic relief remain remedy remind remix remote rental repair repay repeat reply report rescue resort result retire return reveal review reward rhyme rhythm ribbon riddle rider ridge right rigid rinse ripen ripple rival river roast robin robot rocket rocky rodent rodeo rogue roller rookie roost rough round route royal rubber rugby ruler rumble rumor runner rural rusty sable saddle safari salad salmon salon salsa salty salute sample sandal sandy sauce saucer sauna savor savory scale scarce scarf scene scenic scent school scone scoop scoot scope score scout scram scrap scream screen screw script scrub sculpt season second secret sedan seize select sender senior sense sensor sequel serve settle setup seven shade shadow shady shake shaky shale shape share shark sharp shave shawl sheep sheet shelf shell shield shift shine shiny shirt shiver shock shore short shout shove shower shown shrimp shrub shrug sight sigma signal silent silky silly silver simple since singer single siren sister sixth sixty skate sketch skier skiing skill skirt skull skunk slate sleek sleep sleet slice slide slider slime sling slogan slope sloth small smart smell smile smirk smoke smooth snack snail snake snappy sneak sneeze sniff snooze snore snowy soapy sober soccer socket solar solid solve sonic sorbet sorrow sorry sound source south space spade spare spark sparks speak spear speech speed spell spend sphere spice spicy spider spike spill spine spiral splash spoke sponge spooky spoon sport spout spray spree sprig spring sprint sprout squad square squash squawk squeak squid squirm stable stack staff stage stain stair stake stalk stamen stamp stand stare stark starry start stash state statue steady steak steam steel steep steer stern stick sticky still sting stink stitch stock stomp stone stool storm story stove strand straw stray stream street strike string strip stripe strong stuck studio study stuff stump style subtle suburb sudden sugar suite summer summit sunny sunset super superb supper supply surely surge survey swamp swarm sweep sweet swell swept swift swing swirl switch sword symbol syrup table tablet tackle tacky taffy talent tally talon tandem tango tangy taper tapir target taste tasty teach teapot teeth temple tempo tender tennis tenor tense tenth thank theme thick thief thigh thing think third thirty thorn those thread three threw thrill throne throw thrust thumb thump tiara ticket tickle tidal tiger tight timber timer tinsel tiptoe tissue toast today toggle token tomato tongue tonic tooth topaz topic torch total totem toucan touch tough towel tower toxic trace track trade trail train trait tramp trash travel tread treat treaty trend trial tribe trick tried trophy trout truck truly trunk trust truth tulip tummy tuner tunic tunnel turbo turkey turnip turtle tutor tuxedo twang tweet twelve twenty twice twine twirl twist udder ultra umbra uncle under unfold unify union unique unite unity unlock unpack untie until update uphill upper upset upward urban useful usher usual utter vague valid valley valor value valve vanish vapor vault vegan velvet vendor venom venue verify verse video vigor vinyl viola violet violin viper virtue vision visit visor vista vital vivid vocal voice voter vowel voyage wafer waffle wagon waist walnut walrus waltz wander wanted warmth washer watch water weary weasel weave wedge weekly weird whale wheat wheel whirl whisk white whole wicked widen widget width wield window windy winner winter wisdom witch within wizard woken woman wombat wonder wooden world worry worth worthy wound woven wreath wreck wrist write wrong yacht yearn yeast yellow yield yogurt young youth yummy zebra zesty zipper zodiac zombie`,
 `acrobat airport airship alchemy almanac amazing ambient amethyst anagram ancient antelope anthill antique anybody applaud apricot aquarium archery armadillo arrival article athlete attempt audible avenger avocado awesome backpack balance balloon bandana banquet barbecue bargain baseball basement bashful battery bedroom bedtime beehive believe benefit biscuit blanket blender blizzard blossom blowfish blueberry bluebird bonfire bookcase boulder bouquet bracelet brownie bubbles buffalo builder bulldog bumblebee bungalow burrito business butterfly buzzword cabbage cabinet calendar caliber camping capsule captain caramel caravan cardinal carnival cartoon cascade catalog cathedral cavalry ceiling central century ceramic chamber champion channel chapter charity chatter checkers cheetah chemist chicken chimney chipmunk chocolate circuit citadel classic climber clothes cobbler coconut collect college comfort command compass complete concert confetti console contest control costume cottage country courage cowgirl crackle cranberry creature crescent cricket crimson crystal cupcake curious current custard cyclone daffodil dazzling december deliver dentist dessert detective diamond digital dinosaur diploma discover distant dolphin doorbell doughnut dragonfly drawing dreamer driftwood drizzle duchess dumpling dynamite eclipse ecology edition elastic elegant element elephant elevator emerald emperor enchant endless enormous episode equator evening example excited exercise explore express fantasy farmyard favorite feather february festival fiction firefly fireman fireworks flamingo flipper floating florist folklore football footprint forecast forever fortune forward fountain freedom freezer frosting fullmoon furnace gadgets gallery garbage gazelle general genuine gingerly giraffe glacier glimmer glitter goldfish gondola gorilla grammar granite graphite grateful gravity greeting griffin grizzly grocery guardian gumdrop habitat haircut halfway hamster handful hangout harmony harvest hatchet heading healthy heavenly hedgehog helpful heritage hideout highway history holiday homework honeybee horizon hospital humming hundred hurricane iceberg igneous illusion imagine improve incense include infinity inkwell insight instant invited jackpot janitor jasmine javelin jellybean jetpack jogging journal journey jubilee juggler jukebox juniper kangaroo karaoke keyboard keystone kickball kindness kingdom kitchen knapsack ladybug lantern laughter lavender leopard library licorice lifeboat lightning limerick limousine lionfish lobster lollipop luggage lullaby macaroni magazine magician magnolia mailbox mammoth mandolin mangrove marathon marigold martian mascara measure mechanic medicine melodic mermaid message midnight milkshake million minstrel miracle mischief mistake molecule monarch monsoon monster morning mountain mudslide muffler mushroom musical mustang mystery narwhal natural necklace neighbor network nightfall noodles notebook novelty nucleus numeral nursery oatmeal octagon octopus odyssey officer operator orchard orchestra organic origami ostrich outdoor outside overall overture pacific pajamas pancake panther parasol parfait partner passport pathway peacock peanuts pelican penguin perfect perfume picture pinecone pinwheel pioneer planner plateau platypus pleasant plumber pockets popcorn popular porcupine portrait postcard potluck practice prairie present pretzel printer problem program project promise protect puffball pumpkin puzzled pyramid quantum quarter question quicksand quietly raccoon railway rainbow raindrop rainfall reindeer reptile respect restful rhubarb ribbons riverbed roadster rocking rooster rosemary rowboat runaway saffron sailboat sandbox sandwich sapphire sardine saturday sausage scarecrow scholar science scissors scooter scorpion seafood seahorse seashell seasons serpent sherbet shipwreck shortcut sidewalk silence skeleton skillet skylark skyline slipper snowball snowfall snowflake snowman snuggle soldier someday someone sorcerer spaceship spaghetti sparkle sparrow special spinach splendid sponsor sprinkle squirrel stadium stardust starfish station stingray storage stranger strategy student sunbeam sunburn sundial sunflower sunlight sunrise sunshine surprise sweater sweetpea swimming symphony tadpole tangerine teacher teamwork teaspoon teddybear telescope thimble thinker thirsty thunder ticklish toaster toboggan toddler tornado tortoise tractor traffic trapeze treasure triangle trickle trinket trolley trombone tropical trumpet tsunami tugboat twilight twinkle typhoon ukulele umbrella unicorn uniform universe upstairs vacation vampire vanilla velocity venture village vitamin volcano voyager waffles walkway wanderer wardrobe warrior waterfall weather weekend welcome whisker whistle wildcat wildfire windmill wingspan winning wishbone woodland workshop wrestle xylophone yearbook yodeling yogurts zeppelin zucchini`
@@ -344,7 +352,67 @@ const WORDS = [
 // neighbours never share a colour, and each colour owns its own first letters: the words around
 // you always start with different letters, yet never change when you walk away and come back.
 const LETTER_CLASSES = ["su", "acj", "bgio", "ntwyz", "hkpv", "defq", "lmrx"];
-const CLASS_WORDS = LETTER_CLASSES.map(cl => WORDS.map(t => t.filter(w => cl.includes(w[0]))));
+let WORDS = EN_WORDS, CLASS_WORDS = [];
+
+/* ---------- Languages (see langs.js). Words are kept internally as plain a-z, so
+   all the matching logic is untouched; DISP maps a word back to how it's spelled
+   (accents, capitals) and GLOSS to its native script, shown above it. ---------- */
+const DISP = new Map(), GLOSS = new Map();
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[øØ]/g, 'o').replace(/[łŁ]/g, 'l').replace(/[đĐ]/g, 'd').replace(/ı/g, 'i').toLowerCase();
+function reg(native, gloss) {   // register a word or phrase; returns its typed (a-z) form, or null if it can't fold 1:1
+  const nat = native.normalize('NFC').replace(/_/g, ' '), f = fold(nat);
+  if (!/^[a-z]+( [a-z]+)*$/.test(f) || [...nat].length !== f.length) return null;
+  if (nat !== f && !DISP.has(f)) DISP.set(f, nat);
+  if (gloss && !GLOSS.has(f)) GLOSS.set(f, gloss);
+  return f;
+}
+const disp = w => DISP.get(w) ?? (w.includes(' ') ? w.split(' ').map(x => DISP.get(x) ?? x).join(' ') : w);
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// A word with its first n letters typed and the next one underlined (n < 0: nothing highlighted).
+function wordHTML(w, n, shown) {
+  const D = [...(shown && fold(shown) === w ? shown : disp(w))], g = GLOSS.get(w);
+  const inner = n < 0 ? D.join('') : `<span class="d">${D.slice(0, n).join('')}</span><span class="n">${D[n] || ''}</span>${D.slice(n + 1).join('')}`;
+  return g ? `<ruby>${inner}<rt>${esc(g)}</rt></ruby>` : inner;
+}
+let lang = LANGS[0];
+function buildClassWords() {
+  for (let i = 0; i < 3; i++) if (!WORDS[i].length) WORDS[i] = WORDS[i ? i - 1 : 1].length ? WORDS[i ? i - 1 : 1] : WORDS[2];
+  // every colour needs words in every tier; borrow from a neighbouring tier (then anything) if a language lacks them
+  CLASS_WORDS = LETTER_CLASSES.map(cl => WORDS.map((t, ti) => {
+    for (const k of [ti, ti - 1, ti + 1, ti - 2, ti + 2]) { const l = WORDS[k]?.filter(w => cl.includes(w[0])); if (l?.length) return l; }
+    return t;
+  }));
+}
+function setLang(id) {
+  const L = LANGS.find(l => l.id === id) || LANGS[0];
+  lang = L; DISP.clear(); GLOSS.clear();
+  if (!L.words) { WORDS = EN_WORDS; CURSES = EN_CURSES; LEV_CURSES = EN_LEV; LORE = EN_LORE; }
+  else {
+    const tiers = [[], [], []], seen = new Set();
+    for (const tok of L.words.trim().split(/\s+/)) {
+      const [nat, gl] = tok.split('=');
+      const f = reg(nat, gl);
+      if (!f || seen.has(f)) continue;
+      const n = f.replace(/ /g, '').length;
+      if (n < 3 || n > 12) continue;
+      seen.add(f); tiers[n <= 4 ? 0 : n <= 6 ? 1 : 2].push(f);
+    }
+    WORDS = tiers;
+    const phrases = list => list?.map(s => {   // each curse keeps its own spelling (.disp), so "tu" and "tú" don't trade accents
+      const ws = s.split(' ').map(w => reg(w));
+      if (!ws.every(Boolean)) return null;
+      ws.disp = s.normalize('NFC').split(' '); return ws;
+    }).filter(Boolean);
+    const singles = [...tiers[0], ...tiers[1]].filter(w => !w.includes(' '));
+    const made = (n, a, b) => Array.from({ length: n }, () => Array.from({ length: a + (Math.random() * (b - a + 1) | 0) }, () => singles[Math.random() * singles.length | 0]));
+    CURSES = phrases(L.curses)?.length ? phrases(L.curses) : made(12, 4, 6);
+    LEV_CURSES = phrases(L.lev)?.length ? phrases(L.lev) : made(6, 6, 8);
+    LORE = L.lore ? EN_LORE.map((en, i) => (L.lore[i] && reg(L.lore[i])) || en) : EN_LORE;
+  }
+  buildClassWords();
+  hrCache.stage = -1;
+  safeSet('hextyper-lang', L.id);
+}
 const hexClass = (q, r) => (((q + 3 * r) % 7) + 7) % 7;
 
 /* ================================================================
@@ -381,7 +449,7 @@ const tierOf = s => { let i = 0; TIERS.forEach((t, j) => { if (s >= t.at) i = j;
 let curTier = 0;
 
 // Bosses
-const CURSES = [
+const EN_CURSES = [
   'the ground forgets your name',
   'nothing here was ever solid',
   'the void is patient and hungry',
@@ -395,6 +463,7 @@ const CURSES = [
   'i was a traveler like you once',
   'the stars fell here long ago',
 ].map(s => s.split(' '));
+let CURSES = EN_CURSES;
 const BOSS_EVERY = 40;
 let boss = null, bossNext = BOSS_EVERY, wardenLevel = 0;
 const bossActive = () => !!boss && !boss.dying;
@@ -2102,7 +2171,10 @@ function hrWords() {
   if (hrCache.stage !== hr.stage) {
     const ok = new Set(hrAllowed());
     const pool = new Set([...WORDS.flat(), ...(hr.stage === 0 ? HR_EXTRA : [])]);
-    hrCache = { stage: hr.stage, words: [...pool].filter(w => w.length >= 2 && w.length <= 7 && [...w].every(c => ok.has(c))) };
+    const fit = p => [...p].filter(w => w.length >= 2 && w.length <= 7 && [...w].every(c => ok.has(c)));
+    let words = fit(pool);
+    if (words.length < 12) words = fit(new Set([...EN_WORDS.flat(), ...(hr.stage === 0 ? HR_EXTRA : [])]));   // too few in this language: practise on English
+    hrCache = { stage: hr.stage, words };
   }
   return hrCache.words;
 }
@@ -2203,9 +2275,7 @@ function renderLabels() {
   for (const t of choices) {
     if (!t.label) continue;
     const w = t.shown, reach = buffer ? typedReach(w, buffer) : -1, hit = reach >= 0;
-    const done = hit ? w.slice(0, reach) : '';
-    const rest = w.slice(done.length);
-    t.label.innerHTML = `<span class="d">${done}</span><span class="n">${rest[0] || ''}</span>${rest.slice(1)}`;
+    t.label.innerHTML = wordHTML(w, hit ? reach : 0);
     t.label.classList.toggle('hot', !!hit);
     t.label.classList.toggle('dim', !!buffer && !hit);
     t.label.classList.toggle('queued', player.pending === t);
@@ -2411,10 +2481,11 @@ function makeWarden() {
 }
 
 /* ---------- THE LEVIATHAN: every third boss. A serpent from the void, three phases. ---------- */
-const LEV_CURSES = [
+const EN_LEV = [
   'from the deep i rise to swallow the sky', 'every island sinks back into my sea', 'your words are only ripples on the dark',
   'the stars belong to the drowned now', 'no spire will ever reach the light', 'i was here before the first star fell',
 ].map(s => s.split(' '));
+let LEV_CURSES = EN_LEV;
 const LEV_FORCE = new URLSearchParams(location.search).has('leviathan');   // ?boss&leviathan for playtesting
 function makeLeviathan() {
   const g = new THREE.Group();
@@ -2482,10 +2553,10 @@ function renderSentence() {
   const b = boss;
   el.classList.remove('hidden');
   const ws = b.words.map((w, i) => {
-    if (i < b.idx) return `<span class="done">${w}</span>`;
-    if (i > b.idx) return `<span>${w}</span>`;
-    const t = b.typed;
-    return `<span class="cur"><span class="d">${t}</span><span class="n">${w[t.length] || ''}</span>${w.slice(t.length + 1)}</span>`;
+    const sh = b.words.disp?.[i];
+    if (i < b.idx) return `<span class="done">${wordHTML(w, -1, sh)}</span>`;
+    if (i > b.idx) return `<span>${wordHTML(w, -1, sh)}</span>`;
+    return `<span class="cur">${wordHTML(w, b.typed.length, sh)}</span>`;
   }).join('');
   const who = b.kind === 'leviathan' ? `THE LEVIATHAN · PHASE ${b.phase + 1} OF 3` : `THE WARDEN${b.level ? ' ' + 'I'.repeat(b.level + 1) : ''}`;
   el.innerHTML = `<div class="who">${who}</div><div class="ws">${ws}</div>` +
@@ -2853,12 +2924,14 @@ function toast(text) {   // like a tip, but always shown
    STORY STONES — carved tablets whose label is a line of the island's
    story. Type it (spaces and all) to reveal it; read in order across runs.
    ================================================================ */
-const LORE = [
+const EN_LORE = [
   'once the sky was whole', 'then the stars fell', 'they broke the land apart', 'islands drifted in the dark',
   'the keepers raised the spires', 'to call the pieces home', 'one keeper grew afraid', 'he swore to hold back the void',
   'and so became the warden', 'his curses bind the ground', 'it crumbles where you linger', 'the shades are his whispers',
   'but words still hold power', 'every word you type is light', 'light the spires and run on', 'and the sky may mend',
 ];
+let LORE = EN_LORE;
+setLang(safeGet('hextyper-lang') || 'en');
 let loreFound = [];
 try { loreFound = JSON.parse(safeGet('hextyper-lore') || '[]'); } catch (e) {}
 const loreLive = new Set();   // fragments sitting on stones you can currently see
@@ -2875,7 +2948,7 @@ function readLore(t) {
   R.lore = (R.lore || 0) + 1;
   const pts = Math.round(LORE[i].length * (fresh ? 60 : 20) * multiplier() * paceBonus());
   score += pts;
-  banner(`📜 STORY ${i + 1} / ${LORE.length}`, `“${LORE[i]}”  ·  +${pts.toLocaleString()}`);
+  banner(`📜 STORY ${i + 1} / ${LORE.length}`, `“${disp(LORE[i])}”  ·  +${pts.toLocaleString()}`);
   [0, 3, 7, 10, 14].forEach((n, k) => tone(392 * 2 ** (n / 12), 0.5, 'sine', 0.045, 1, k * 0.11));
   burst(new THREE.Vector3(t.x, topOf(t) + 1, t.z), 0x8fe8ff, 24, 3, 3);
 }
@@ -3270,11 +3343,11 @@ function miniLabel(cls = '') { const el = document.createElement('div'); el.clas
 // Two words with different first letters (from two of the seven letter groups), for left/right choices.
 function wordPair(tier) {
   const a = Math.random() * 7 | 0, b = (a + 1 + (Math.random() * 6 | 0)) % 7;
-  const pick = c => { const l = CLASS_WORDS[c][tier]; return l[Math.random() * l.length | 0]; };
+  const pick = c => { const l = CLASS_WORDS[c][tier]; let w; for (let i = 0; i < 20; i++) { w = l[Math.random() * l.length | 0]; if (!w.includes(' ')) break; } return w.replace(/ /g, ''); };
   return [pick(a), pick(b)];
 }
 function miniWordHTML(word, typed) {
-  return `<span class="d">${typed}</span><span class="n">${word[typed.length] || ''}</span>${word.slice(typed.length + 1)}`;
+  return wordHTML(word, typed.length);
 }
 
 /* ---------- Bowling: you are the ball ---------- */
@@ -4018,6 +4091,26 @@ function dayStreak() {
   return n;
 }
 let collectionOpen = false;
+/* ---------- Language picker ---------- */
+let langOpen = false, langSel = 0;
+const LANG_ORDER = [LANGS[0], ...LANGS.slice(1).sort((a, b) => a.name.localeCompare(b.name))];
+function langSample(L) {   // a few words to show what typing in this language looks like
+  if (!L.words) return 'apple · river · dragon';
+  return L.words.trim().split(/\s+/).filter((_, i) => i % 37 === 5).slice(0, 3).map(t => t.split('=')[0].replace(/_/g, ' ')).join(' · ');
+}
+function showLangs() {
+  langOpen = true; langSel = Math.max(0, LANG_ORDER.indexOf(lang));
+  $('#panel').innerHTML = `<div class="title" style="font-size:40px">LANGUAGE</div>
+    <div class="sub" style="margin:2px 0 10px">${LANGS.length} LANGUAGES · TYPE é AS e</div>
+    <div class="langs">${LANG_ORDER.map((L, i) => `<div class="lang${L === lang ? ' on' : ''}${i === langSel ? ' sel' : ''}" data-lang="${L.id}"><b>${L.native}</b><span>${L.name}</span><em>${langSample(L)}</em></div>`).join('')}</div>
+    <div id="langBack" class="cta" style="margin-top:12px">◀ Back <small>Esc</small></div>`;
+}
+function moveLang(d) {
+  langSel = (langSel + d + LANG_ORDER.length) % LANG_ORDER.length;
+  document.querySelectorAll('.langs .lang').forEach((el, i) => el.classList.toggle('sel', i === langSel));
+  document.querySelectorAll('.langs .lang')[langSel]?.scrollIntoView({ block: 'nearest' });
+}
+function pickLang(id) { setLang(id); tone(660, 0.12, 'triangle', 0.06); showTitle(); }
 const SLOT_NAMES = { head: 'HATS', face: 'FACE', body: 'BODY', back: 'BACK', pet: 'PETS' };
 function showCollection() {
   collectionOpen = true;
@@ -4028,7 +4121,7 @@ function showCollection() {
     return `<div class="csec"><div class="sub">${SLOT_NAMES[slot]} · ${got}/${items.length}</div><div class="cgrid">` +
       items.map(i => wardrobe.unlocked.includes(i.id) ? `<span class="citem" title="${i.why}">${HEAD_ICON[i.id] ? HEAD_ICON[i.id] + ' ' : ''}${i.name}</span>` : `<span class="citem locked">???</span>`).join('') + `</div></div>`;
   }).join('');
-  const story = LORE.map((line, k) => loreFound.includes(k) ? `<div class="cline">“${line}”</div>` : `<div class="cline locked">???</div>`).join('');
+  const story = LORE.map((line, k) => loreFound.includes(k) ? `<div class="cline">“${disp(line)}”</div>` : `<div class="cline locked">???</div>`).join('');
   $('#panel').innerHTML = `<div class="title" style="font-size:40px">COLLECTION</div>
     <div class="sub" style="margin:2px 0 10px">${have} / ${ITEMS.length} ITEMS · 📜 ${loreFound.length} / ${LORE.length} STORY</div>
     <div class="coll">${sections}<div class="csec"><div class="sub">📜 THE STORY</div>${story}</div></div>
@@ -4076,12 +4169,12 @@ async function shareCard() {
 }
 
 function showTitle() {
-  collectionOpen = false;
+  collectionOpen = false; langOpen = false;
   $('#panel').innerHTML = `
     <div class="title">HEXTYPER</div>
     <div class="tag">Type a word to hop. Follow the golden road 🗼</div>
     <div class="cta">▶ Start <small>Enter</small></div>
-    <div>${homeRowChip()} <span id="collBtn" class="chip">🎒 Collection</span></div>
+    <div><span id="langBtn" class="chip">🌐 Language: <b>${lang.native}</b></span> ${homeRowChip()} <span id="collBtn" class="chip">🎒 Collection</span></div>
     ${titleBoard()}
     ${questsHTML()}
     ${loreFound.length ? `<div class="sub" style="margin-top:8px">📜 STORY ${loreFound.length} / ${LORE.length}</div>` : ''}
@@ -4110,7 +4203,7 @@ function menuGo() {
   if (state === 'paused') { state = 'play'; $('#overlay').classList.add('hidden'); ac(); }
   else startGame();
 }
-document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack')) showTitle(); if (e.target.closest('#shareBtn')) shareCard();
+document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack') || e.target.closest('#langBack')) showTitle(); if (e.target.closest('#langBtn')) showLangs(); { const l = e.target.closest('.lang[data-lang]'); if (l) pickLang(l.dataset.lang); } if (e.target.closest('#shareBtn')) shareCard();
   const card = e.target.closest('#picker .card');   // clicking a power card: show that it's typed, not clicked
   if (card) { card.classList.remove('nudge'); void card.offsetWidth; card.classList.add('nudge'); setTimeout(() => card.classList.remove('nudge'), 1800); tone(660, 0.1, 'sine', 0.05); }
 });
@@ -4120,6 +4213,15 @@ applySound();
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (state !== 'play') {
+    if (state === 'title' && langOpen) {
+      e.preventDefault();
+      if (e.key === 'Escape') showTitle();
+      else if (e.key === 'Enter' || e.key === ' ') pickLang(LANG_ORDER[langSel].id);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') moveLang(e.key === 'ArrowUp' ? -3 : -1);
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') moveLang(e.key === 'ArrowDown' ? 3 : 1);
+      return;
+    }
+    if (state === 'title' && !collectionOpen && (e.key === 'l' || e.key === 'L')) { showLangs(); return; }
     if (showcase && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); cycleItem(e.key === 'ArrowLeft' ? -1 : 1); return; }
     if (state === 'title' && collectionOpen && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); showTitle(); return; }
     if (state === 'title' && !collectionOpen && (e.key === 'c' || e.key === 'C')) { showCollection(); return; }
@@ -4142,7 +4244,7 @@ addEventListener('keydown', e => {
   if (mini) {
     e.preventDefault();
     if (e.key === 'Backspace') mini.back?.();
-    else if (/^[a-zA-Z]$/.test(e.key) && !mini.done) mini.key(e.key.toLowerCase());
+    else if (e.key.length === 1 && /^[a-z]$/.test(fold(e.key)) && !mini.done) mini.key(fold(e.key));
     return;
   }
   if (picking) {
@@ -4178,8 +4280,8 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.key.length !== 1) return;
-  const ch = e.key.toLowerCase();
-  if ((ch < 'a' || ch > 'z') && !phraseSpace) return;
+  const ch = phraseSpace ? ' ' : fold(e.key);   // é, ñ, ø... type as their plain letter
+  if (!/^[a-z]$/.test(ch) && !phraseSpace) return;
   e.preventDefault();
   if (player.falling || player.pending || (player.hop && player.hop.drop)) return;
   if (bossActive()) { if (boss.intro <= 0 && !boss.finishing && !(boss.dive > 0)) bossType(ch); return; }
