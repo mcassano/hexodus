@@ -262,6 +262,7 @@
   .lang b { display: block; color: #fff; font-size: 15px; } .lang span { display: block; color: var(--muted); font-size: 11px; letter-spacing: .06em; }
   .lang em { display: block; font-style: normal; font-size: 11px; color: #cfc6f2; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 560px) { .langs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  body.rtl #labels .lbl, body.rtl #sentence .ws, body.rtl #miniLabels .lbl, body.rtl #miniHud .mw { direction: rtl; letter-spacing: 0; font-family: system-ui, sans-serif; }   /* no spacing: Arabic letters must join */
   ruby { ruby-position: over; } rt { font: 600 12px system-ui, sans-serif; letter-spacing: 0; color: #d9d2ff; opacity: .85; padding-bottom: 1px; }
   .letters { margin: -4px 0 12px; font-size: 14px; color: #e8e2ff; } .letters b { color: var(--next); letter-spacing: .05em; }
   .letters span { font-size: 13px; color: var(--good); } .letters span b { color: var(--good); }
@@ -352,17 +353,26 @@ const EN_WORDS = [
 // Every hex keeps its own word. The grid is 7-coloured ((q + 3r) mod 7) so a hex and its six
 // neighbours never share a colour, and each colour owns its own first letters: the words around
 // you always start with different letters, yet never change when you walk away and come back.
-const LETTER_CLASSES = ["su", "acj", "bgio", "ntwyz", "hkpv", "defq", "lmrx"];
+const EN_CLASSES = ["su", "acj", "bgio", "ntwyz", "hkpv", "defq", "lmrx"];
+let LETTER_CLASSES = EN_CLASSES;
 let WORDS = EN_WORDS, CLASS_WORDS = [];
 
 /* ---------- Languages (see langs.js). Words are kept internally as plain a-z, so
    all the matching logic is untouched; DISP maps a word back to how it's spelled
    (accents, capitals) and GLOSS to its native script, shown above it. ---------- */
 const DISP = new Map(), GLOSS = new Map();
-const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[øØ]/g, 'o').replace(/[łŁ]/g, 'l').replace(/[đĐ]/g, 'd').replace(/ı/g, 'i').toLowerCase();
-function reg(native, gloss) {   // register a word or phrase; returns its typed (a-z) form, or null if it can't fold 1:1
+// What counts as "the same letter" when typing. Accents drop away; in other scripts, final forms
+// (ς, ם) and Arabic letter variants (أ إ آ, ة, ى) match their plain letter, whichever key you press.
+const FOLD_MAP = { 'ø': 'o', 'Ø': 'o', 'ł': 'l', 'Ł': 'l', 'đ': 'd', 'Đ': 'd', 'ı': 'i', 'ς': 'σ', 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ',
+  'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ئ': 'ي', 'ؤ': 'و', 'ة': 'ه', 'ʼ': "'", '’': "'" };
+const fold = s => s.normalize('NFC').replace(/[øØłŁđĐıςךםןףץأإآٱىئؤةʼ’]/g, c => FOLD_MAP[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase();
+// The alphabet being typed: a-z, or (in native-script mode) every letter the language's words use.
+let script = 'latin', ALPHA = new Set();
+const isLetter = ch => script === 'latin' ? /^[a-z]$/.test(ch) : ALPHA.has(ch);
+const WORD_RE = { latin: /^[a-z]+( [a-z]+)*$/, native: /^[\p{L}'-]+( [\p{L}'-]+)*$/u };
+function reg(native, gloss) {   // register a word or phrase; returns its typed form, or null if it can't fold 1:1
   const nat = native.normalize('NFC').replace(/_/g, ' '), f = fold(nat);
-  if (!/^[a-z]+( [a-z]+)*$/.test(f) || [...nat].length !== f.length) return null;
+  if (!WORD_RE[script].test(f) || [...nat].length !== [...f].length) return null;
   if ((nat !== f || f.includes(' ')) && !DISP.has(f)) DISP.set(f, nat);   // phrases always, so their words never borrow another word's accents
   if (gloss && !GLOSS.has(f)) GLOSS.set(f, gloss);
   return f;
@@ -378,6 +388,12 @@ function wordHTML(w, n, shown, noGloss) {
 }
 let lang = LANGS[0];
 function buildClassWords() {
+  if (script === 'latin') LETTER_CLASSES = EN_CLASSES;
+  else {   // share the script's first letters among the 7 colours, most common first, keeping the colours balanced
+    const n = {}; for (const w of WORDS.flat()) n[w[0]] = (n[w[0]] || 0) + 1;
+    LETTER_CLASSES = Array.from({ length: 7 }, () => ''); const tot = Array(7).fill(0);
+    for (const [c, k] of Object.entries(n).sort((a, b) => b[1] - a[1])) { const i = tot.indexOf(Math.min(...tot)); LETTER_CLASSES[i] += c; tot[i] += k; }
+  }
   for (let i = 0; i < 3; i++) if (!WORDS[i].length) WORDS[i] = WORDS[i ? i - 1 : 1].length ? WORDS[i ? i - 1 : 1] : WORDS[2];
   // every colour needs words in every tier; borrow from a neighbouring tier (then anything) if a language lacks them
   CLASS_WORDS = LETTER_CLASSES.map(cl => WORDS.map((t, ti) => {
@@ -385,23 +401,31 @@ function buildClassWords() {
     return t;
   }));
 }
+let nativePref = null;   // type kb languages in their own script? (read on first setLang: storage helpers come later)
+const nativeOn = L => !!(L.kb && nativePref);
 function setLang(id) {
   const L = LANGS.find(l => l.id === id) || LANGS[0];
   lang = L; DISP.clear(); GLOSS.clear();
+  nativePref ??= safeGet('hextyper-script') === 'native';
+  script = nativeOn(L) ? 'native' : 'latin';
+  document.body.classList.toggle('rtl', script === 'native' && !!L.rtl);
+  // native script: type the native side, see the romanization above it (the reverse of the usual pairing)
+  const pick = (rom, nat) => script === 'native' && nat ? [nat, rom] : [rom, nat];
+  const [minLen, t0, t1] = script === 'native' && L.abjad ? [2, 3, 5] : [3, 4, 6];   // no written vowels: shorter words
   if (!L.words) { WORDS = EN_WORDS; CURSES = EN_CURSES; LEV_CURSES = EN_LEV; LORE = EN_LORE; }
   else {
     const tiers = [[], [], []], seen = new Set();
     for (const tok of L.words.trim().split(/\s+/)) {
-      const [nat, gl] = tok.split('=');
+      const [nat, gl] = pick(...tok.split('='));
       const f = reg(nat, gl);
       if (!f || seen.has(f)) continue;
-      const n = f.replace(/ /g, '').length;
-      if (n < 3 || n > 12) continue;
-      seen.add(f); tiers[n <= 4 ? 0 : n <= 6 ? 1 : 2].push(f);
+      const n = [...f.replace(/ /g, '')].length;
+      if (n < minLen || n > 12) continue;
+      seen.add(f); tiers[n <= t0 ? 0 : n <= t1 ? 1 : 2].push(f);
     }
     WORDS = tiers;
     const phrases = list => list?.map(line => {   // each curse keeps its own spelling (.disp), so "tu" and "tú" don't trade accents
-      const [s, native] = line.split('|').map(x => x.trim());   // "romanized | native script"
+      const [s, native] = pick(...line.split('|').map(x => x.trim()));   // "romanized | native script"
       const ws = s.split(' ').map(w => reg(w));
       if (!ws.every(Boolean)) return null;
       ws.disp = s.normalize('NFC').split(' '); ws.native = native; return ws;
@@ -410,7 +434,8 @@ function setLang(id) {
     const made = (n, a, b) => Array.from({ length: n }, () => Array.from({ length: a + (Math.random() * (b - a + 1) | 0) }, () => singles[Math.random() * singles.length | 0]));
     CURSES = phrases(L.curses)?.length ? phrases(L.curses) : made(12, 4, 6);
     LEV_CURSES = phrases(L.lev)?.length ? phrases(L.lev) : made(6, 6, 8);
-    LORE = L.lore ? EN_LORE.map((en, i) => { const [s, native] = (L.lore[i] || '').split('|').map(x => x.trim()); return (s && reg(s, native)) || en; }) : EN_LORE;
+    LORE = L.lore ? EN_LORE.map((en, i) => { const [s, native] = pick(...(L.lore[i] || '').split('|').map(x => x.trim())); return (s && reg(s, native)) || en; }) : EN_LORE;
+    ALPHA = new Set([...WORDS.flat(), ...CURSES.flat(), ...LEV_CURSES.flat(), ...LORE].join('').replace(/ /g, ''));
   }
   buildClassWords();
   hrCache.stage = -1;
@@ -2186,8 +2211,9 @@ function homeWord(t, used) {   // a word from the allowed letters, with a first 
   for (let i = 0; i < 60; i++) { const w = list[(h + i * 7919) % list.length]; if (!used.has(w[0])) return w; }
   return list[h % list.length];
 }
+const hrOn = () => homeRow && script === 'latin';   // home-row practice is for the a-z keyboard
 function homeRowWordDone() {
-  if (!homeRow || hr.stage >= HR_STAGES.length - 1) return;
+  if (!hrOn() || hr.stage >= HR_STAGES.length - 1) return;
   if (++hr.count >= 30) {
     hr.stage++; hr.count = 0; hrCache.stage = -1;
     banner('⌨ NEW LETTERS!', HR_STAGES[hr.stage].split('').join(' ').toUpperCase());
@@ -2234,7 +2260,7 @@ function assignWords() {
     const special = (t.type !== 'plain' && t.type !== 'road') || !!shadeAt(t.q, t.r);
     // headwind: keep going straight and the word ahead gets longer
     const windy = i === lastDir && sameDir >= 2;
-    if (homeRow && !t.word) t.word = homeWord(t, new Set(DIRS.map(([a, b]) => tiles.get(key(player.q + a, player.r + b))?.word?.[0]).filter(Boolean)));
+    if (hrOn() && !t.word) t.word = homeWord(t, new Set(DIRS.map(([a, b]) => tiles.get(key(player.q + a, player.r + b))?.word?.[0]).filter(Boolean)));
     if (!t.word && t.type === 'lore') t.word = loreFor(t);
     if (!t.word) t.word = wordFor(t, clamp(tierFor(special) + (windy ? (sameDir >= 4 ? 2 : 1) : 0), 0, 2));   // chosen once, kept forever
     t.shown = t.word;
@@ -2248,7 +2274,7 @@ function assignWords() {
   const here = tiles.get(key(player.q, player.r));
   if (here) for (const t of bridgeChoices(here)) {   // the far end of a bridge counts as a neighbour
     if (choices.includes(t)) continue;
-    if (!t.word) t.word = homeRow ? homeWord(t, new Set(choices.map(c => c.word?.[0]))) : wordFor(t, tierFor(true));
+    if (!t.word) t.word = hrOn() ? homeWord(t, new Set(choices.map(c => c.word?.[0]))) : wordFor(t, tierFor(true));
     t.shown = t.word;
     const el = document.createElement('div');
     el.className = 'lbl bridge';
@@ -2519,12 +2545,12 @@ function startBoss() {
   const maxWords = 5 + wardenLevel, minWords = Math.min(6, 4 + wardenLevel);
   const pool = CURSES.filter(c => c.length <= maxWords && c.length >= minWords);
   let words = pool.length ? pool[Math.random() * pool.length | 0] : CURSES[Math.random() * CURSES.length | 0];
-  if (homeRow) { const l = hrWords(); words = Array.from({ length: 4 }, () => l[Math.random() * l.length | 0]); }
+  if (hrOn()) { const l = hrWords(); words = Array.from({ length: 4 }, () => l[Math.random() * l.length | 0]); }
   const lev = LEV_FORCE || wardenLevel % 3 === 2;   // every third boss is the Leviathan
   let phases = null;
   if (lev) {
     const pick = [...LEV_CURSES].sort(() => Math.random() - 0.5).slice(0, 3);
-    phases = homeRow ? [0, 1, 2].map(() => Array.from({ length: 5 }, () => { const l = hrWords(); return l[Math.random() * l.length | 0]; })) : pick;
+    phases = hrOn() ? [0, 1, 2].map(() => Array.from({ length: 5 }, () => { const l = hrWords(); return l[Math.random() * l.length | 0]; })) : pick;
     words = phases[0];
   }
   const w = lev ? makeLeviathan() : makeWarden();
@@ -4106,7 +4132,7 @@ function showLangs() {
   langOpen = true; langSel = Math.max(0, LANG_ORDER.indexOf(lang));
   $('#panel').innerHTML = `<div class="title" style="font-size:40px">LANGUAGE</div>
     <div class="sub" style="margin:2px 0 10px">${LANGS.length} LANGUAGES · TYPE é AS e</div>
-    <div class="langs">${LANG_ORDER.map((L, i) => `<div class="lang${L === lang ? ' on' : ''}${i === langSel ? ' sel' : ''}" data-lang="${L.id}"><b>${L.native}</b><span>${L.name}</span><em>${langSample(L)}</em></div>`).join('')}</div>
+    <div class="langs">${LANG_ORDER.map((L, i) => `<div class="lang${L === lang ? ' on' : ''}${i === langSel ? ' sel' : ''}" data-lang="${L.id}"><b>${L.native}</b><span>${L.name}${L.kb ? ' · ⌨ either keyboard' : ''}</span><em>${langSample(L)}</em></div>`).join('')}</div>
     <div id="langBack" class="cta" style="margin-top:12px">◀ Back <small>Esc</small></div>`;
 }
 function moveLang(d) {
@@ -4114,6 +4140,7 @@ function moveLang(d) {
   document.querySelectorAll('.langs .lang').forEach((el, i) => el.classList.toggle('sel', i === langSel));
   document.querySelectorAll('.langs .lang')[langSel]?.scrollIntoView({ block: 'nearest' });
 }
+function toggleScript() { nativePref = !nativePref; safeSet('hextyper-script', nativePref ? 'native' : 'roman'); setLang(lang.id); tone(660, 0.12, 'triangle', 0.06); showTitle(); }
 function pickLang(id) { setLang(id); tone(660, 0.12, 'triangle', 0.06); showTitle(); }
 const SLOT_NAMES = { head: 'HATS', face: 'FACE', body: 'BODY', back: 'BACK', pet: 'PETS' };
 function showCollection() {
@@ -4178,7 +4205,7 @@ function showTitle() {
     <div class="title">HEXTYPER</div>
     <div class="tag">Type a word to hop. Follow the golden road 🗼</div>
     <div class="cta">▶ Start <small>Enter</small></div>
-    <div><span id="langBtn" class="chip">🌐 Language: <b>${lang.native}</b></span> ${homeRowChip()} <span id="collBtn" class="chip">🎒 Collection</span></div>
+    <div><span id="langBtn" class="chip">🌐 Language: <b>${lang.native}</b></span>${lang.kb ? ` <span id="scriptBtn" class="chip${nativeOn(lang) ? ' on' : ''}">⌨ Type: <b>${nativeOn(lang) ? lang.native : 'Romanized'}</b></span>` : ''} ${script === 'latin' ? homeRowChip() : ''} <span id="collBtn" class="chip">🎒 Collection</span></div>
     ${titleBoard()}
     ${questsHTML()}
     ${loreFound.length ? `<div class="sub" style="margin-top:8px">📜 STORY ${loreFound.length} / ${LORE.length}</div>` : ''}
@@ -4207,16 +4234,23 @@ function menuGo() {
   if (state === 'paused') { state = 'play'; $('#overlay').classList.add('hidden'); ac(); }
   else startGame();
 }
-document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack') || e.target.closest('#langBack')) showTitle(); if (e.target.closest('#langBtn')) showLangs(); { const l = e.target.closest('.lang[data-lang]'); if (l) pickLang(l.dataset.lang); } if (e.target.closest('#shareBtn')) shareCard();
+document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack') || e.target.closest('#langBack')) showTitle(); if (e.target.closest('#langBtn')) showLangs(); if (e.target.closest('#scriptBtn')) toggleScript(); { const l = e.target.closest('.lang[data-lang]'); if (l) pickLang(l.dataset.lang); } if (e.target.closest('#shareBtn')) shareCard();
   const card = e.target.closest('#picker .card');   // clicking a power card: show that it's typed, not clicked
   if (card) { card.classList.remove('nudge'); void card.offsetWidth; card.classList.add('nudge'); setTimeout(() => card.classList.remove('nudge'), 1800); tone(660, 0.1, 'sine', 0.05); }
 });
 $('#soundBtn').addEventListener('click', e => { e.stopPropagation(); cycleSound(); e.currentTarget.blur(); });
 $('#pauseBtn').addEventListener('click', e => { e.stopPropagation(); pause(); e.currentTarget.blur(); });
 applySound();
+// Menus, power cards and initials are in English: on a Hebrew/Greek/Russian layout, read the key's position instead.
+const latinKey = e => /^[a-zA-Z]$/.test(e.key) ? e.key.toLowerCase() : (/^Key[A-Z]$/.test(e.code || '') && !/^[a-zA-Z]$/.test(e.key) && e.key.length === 1) ? e.code[3].toLowerCase() : '';
+function layoutHint(ch) {   // typing in the wrong alphabet for the chosen mode
+  if (!lang.kb || ch.length !== 1) return;
+  if (script === 'native' && /^[a-z]$/.test(ch)) toast(`⌨ Switch your keyboard to ${lang.name}, or pick "Type: Romanized" on the title screen`);
+  else if (script === 'latin' && /\p{L}/u.test(ch) && !/^[a-z]$/.test(ch)) toast(`⌨ Typing in ${lang.native}? Pick "Type: ${lang.native}" on the title screen`);
+}
 addEventListener('keydown', e => {
   // Option (Mac) and AltGr (Windows, reported as Ctrl+Alt) are how many keyboards make å, ø, ą, ş...: let those letters through
-  const accented = e.key.length === 1 && /[^\x00-\x7f]/.test(e.key) && /^[a-z]$/.test(fold(e.key));
+  const accented = e.key.length === 1 && /[^\x00-\x7f]/.test(e.key) && isLetter(fold(e.key));
   if (e.metaKey || ((e.ctrlKey || e.altKey) && !accented)) return;
   if (state !== 'play') {
     if (state === 'title' && langOpen) {
@@ -4227,16 +4261,16 @@ addEventListener('keydown', e => {
       else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') moveLang(e.key === 'ArrowDown' ? 3 : 1);
       return;
     }
-    if (state === 'title' && !collectionOpen && (e.key === 'l' || e.key === 'L')) { showLangs(); return; }
+    if (state === 'title' && !collectionOpen && latinKey(e) === 'l') { showLangs(); return; }
     if (showcase && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); cycleItem(e.key === 'ArrowLeft' ? -1 : 1); return; }
     if (state === 'title' && collectionOpen && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); showTitle(); return; }
-    if (state === 'title' && !collectionOpen && (e.key === 'c' || e.key === 'C')) { showCollection(); return; }
+    if (state === 'title' && !collectionOpen && latinKey(e) === 'c') { showCollection(); return; }
     if (showcase && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); moveSlot(e.key === 'ArrowUp' ? -1 : 1); return; }
     if (state === 'over' && post && $('#postbox')) {
       if (post.stage === 'posting') { e.preventDefault(); return; }
       if (post.stage === 'initials') {
         e.preventDefault();
-        if (/^[a-zA-Z]$/.test(e.key) && post.letters.length < 3) { post.letters += e.key.toUpperCase(); sfx.key(post.letters.length); }
+        if (latinKey(e) && post.letters.length < 3) { post.letters += latinKey(e).toUpperCase(); sfx.key(post.letters.length); }
         else if (e.key === 'Backspace') post.letters = post.letters.slice(0, -1);
         else if (e.key === 'Escape') { post.stage = 'done'; $('#postbox').innerHTML = '<div class="cta">▶ Run again <small>Enter</small></div>'; return; }
         else if (e.key === 'Enter' && post.letters.length === 3) { submitRun(); return; }
@@ -4250,14 +4284,14 @@ addEventListener('keydown', e => {
   if (mini) {
     e.preventDefault();
     if (e.key === 'Backspace') mini.back?.();
-    else if (e.key.length === 1 && /^[a-z]$/.test(fold(e.key)) && !mini.done) mini.key(fold(e.key));
+    else if (e.key.length === 1 && isLetter(fold(e.key)) && !mini.done) mini.key(fold(e.key));
     return;
   }
   if (picking) {
     e.preventDefault();
     if (picking.guard > 0) return;
     if (e.key === 'Backspace') { picking.buf = picking.buf.slice(0, -1); updatePicker(); }
-    else if (/^[a-zA-Z]$/.test(e.key)) pickType(e.key.toLowerCase());
+    else if (latinKey(e)) pickType(latinKey(e));
     return;
   }
   if (e.key === 'Escape') { buffer = ''; renderLabels(); return; }
@@ -4287,7 +4321,7 @@ addEventListener('keydown', e => {
   }
   if (e.key.length !== 1) return;
   const ch = phraseSpace ? ' ' : fold(e.key);   // é, ñ, ø... type as their plain letter
-  if (!/^[a-z]$/.test(ch) && !phraseSpace) return;
+  if (!isLetter(ch) && !phraseSpace) { layoutHint(ch); return; }
   e.preventDefault();
   if (player.falling || player.pending || (player.hop && player.hop.drop)) return;
   if (bossActive()) { if (boss.intro <= 0 && !boss.finishing && !(boss.dive > 0)) bossType(ch); return; }
