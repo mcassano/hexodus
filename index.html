@@ -329,7 +329,7 @@
 </div>
 <div id="miniLabels"></div>
 <div id="miniHud"></div>
-<div id="corner"><button id="pauseBtn" title="Pause">⏸</button><button id="soundBtn">🎵</button></div>
+<div id="corner"><button id="pauseBtn" title="Pause or end the run">⏸</button><button id="soundBtn">🎵</button></div>
 <div id="flash"></div>
 <div id="banner"></div>
 <div id="overlay"><div class="panel" id="panel"></div></div>
@@ -4046,7 +4046,7 @@ function startGame() {
   setTimeout(() => tip('road', '🟡 Gold-edged words are on the golden road. It leads to the Spire!'), 2500);
 }
 
-function gameOver() {
+function gameOver(quit = false) {
   state = 'over';
   clearChoices(); buffer = ''; renderLabels();
   $('#hype').style.opacity = 0;
@@ -4090,7 +4090,7 @@ function gameOver() {
     resetWorld(); applyOutfit(); showcase = true;
     $('#hud').classList.add('hidden');
     $('#panel').innerHTML = `
-      <div class="title" style="font-size:52px">LOST TO<br>THE VOID</div>
+      <div class="title" style="font-size:52px">${quit ? 'RUN<br>ENDED' : 'LOST TO<br>THE VOID'}</div>
       ${isBest ? '<div class="newbest">★ NEW BEST ★</div>' : ''}
       <div class="stats">
         <div><b>${score.toLocaleString()}</b><span>SCORE</span></div>
@@ -4219,8 +4219,19 @@ function showTitle() {
 function pause() {
   if (state !== 'play') return;
   state = 'paused';
-  $('#panel').innerHTML = `<div class="title" style="font-size:60px">PAUSED</div><div class="tag">The void waits for no one… except now.</div><div class="cta">▶ Resume <small>Enter</small></div>`;
+  $('#panel').innerHTML = `<div class="title" style="font-size:60px">PAUSED</div><div class="tag">The void waits for no one… except now.</div><div class="cta">▶ Resume <small>Enter</small></div><div><span id="quitBtn" class="chip">■ End run <small>Q</small></span></div>`;
   $('#overlay').classList.remove('hidden');
+}
+// Sometimes you're just done: end the run here and go to the results, score and all.
+function endRun() {
+  if (state !== 'paused') return;
+  if (mini) {
+    scene.remove(mini.root); mini.cleanup?.(); $('#miniLabels').innerHTML = ''; $('#miniHud').innerHTML = '';
+    mini = null; giftTile = null; document.body.classList.remove('mini');
+  }
+  if (picking) { picking = null; document.body.classList.remove('picking'); renderPicker(); }
+  $('#overlay').classList.add('hidden');
+  gameOver(true);
 }
 addEventListener('blur', pause);
 
@@ -4234,7 +4245,7 @@ function menuGo() {
   if (state === 'paused') { state = 'play'; $('#overlay').classList.add('hidden'); ac(); }
   else startGame();
 }
-document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack') || e.target.closest('#langBack')) showTitle(); if (e.target.closest('#langBtn')) showLangs(); if (e.target.closest('#scriptBtn')) toggleScript(); { const l = e.target.closest('.lang[data-lang]'); if (l) pickLang(l.dataset.lang); } if (e.target.closest('#shareBtn')) shareCard();
+document.addEventListener('click', e => { if (e.target.closest('.cta')) { ac(); menuGo(); } if (e.target.closest('#hrToggle')) toggleHomeRow(); if (e.target.closest('#collBtn')) showCollection(); if (e.target.closest('#collBack') || e.target.closest('#langBack')) showTitle(); if (e.target.closest('#langBtn')) showLangs(); if (e.target.closest('#scriptBtn')) toggleScript(); { const l = e.target.closest('.lang[data-lang]'); if (l) pickLang(l.dataset.lang); } if (e.target.closest('#shareBtn')) shareCard(); if (e.target.closest('#quitBtn')) endRun();
   const card = e.target.closest('#picker .card');   // clicking a power card: show that it's typed, not clicked
   if (card) { card.classList.remove('nudge'); void card.offsetWidth; card.classList.add('nudge'); setTimeout(() => card.classList.remove('nudge'), 1800); tone(660, 0.1, 'sine', 0.05); }
 });
@@ -4278,6 +4289,7 @@ addEventListener('keydown', e => {
         return;
       }
     }
+    if (state === 'paused' && latinKey(e) === 'q') { e.preventDefault(); endRun(); return; }
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); menuGo(); }
     return;
   }
