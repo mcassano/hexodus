@@ -1762,7 +1762,10 @@ const POWERS = {
   beacon: { icon: '★', name: 'Beacon Sense', desc: 'Beacons last half again as long', max: 2 },
   ward: { icon: '🛡', name: 'Ward', desc: 'Blocks the next shade that catches you (recharges at each Spire)', max: 3 },
   quick: { icon: '⏱', name: 'Quick Feet', desc: 'A little more time on every tile', max: 3 },
+  pewpew: { icon: '🐾', name: 'Pet Laser', desc: 'Your pet zaps nearby foes. It\'s only a pet: two hits each', max: 2 },
 };
+const hasPet = () => !!wardrobe.equip.pet && !!player.outfit?.pet;
+const powerOpen = k => (powers[k] || 0) < POWERS[k].max && (k !== 'heart' || hearts < MAX_HEARTS) && (k !== 'pewpew' || hasPet());
 let powers = {}, wardCharges = 0, picking = null, pendingPowers = 0;
 // Offer a power once you've landed (not mid-hop). Whatever you'd started typing is kept
 // and handed back when the picker closes, and stray keys right after it appears are ignored.
@@ -1774,7 +1777,7 @@ function maybeOfferPowers() {
 function offerPowers() {
   if (state !== 'play' || picking) return;
   // (Second Wind is only offered when you're missing a heart)
-  const open = Object.keys(POWERS).filter(k => (powers[k] || 0) < POWERS[k].max && (k !== 'heart' || hearts < MAX_HEARTS)).sort(() => Math.random() - 0.5).slice(0, 3);
+  const open = Object.keys(POWERS).filter(powerOpen).sort(() => Math.random() - 0.5).slice(0, 3);
   if (!open.length) return;
   picking = { cards: open, buf: '', guard: 0.7, saved: buffer };   // ignore keys for a moment: stray letters can't pick for you
   buffer = ''; document.body.classList.add('picking');
@@ -1862,7 +1865,7 @@ function shopPrice(k) {
 }
 function shopStock() {
   const shuffle = a => a.sort(() => Math.random() - 0.5);
-  const pw = shuffle(Object.keys(POWERS).filter(k => k !== 'heart' && (powers[k] || 0) < POWERS[k].max)).slice(0, 1);
+  const pw = shuffle(Object.keys(POWERS).filter(k => k !== 'heart' && powerOpen(k))).slice(0, 1);
   const boon = shuffle(['feather', 'piggy', 'clover', 'candle', 'golden'].filter(k =>
     !(k === 'feather' && boons.feather) && !(k === 'piggy' && boons.piggy) && !(k === 'clover' && boons.clover))).slice(0, 2);
   const wear = shuffle(['fez', 'chain'].filter(k => !ownsWear(k)));
@@ -1994,8 +1997,9 @@ function boonsHTML() {
 const inZap = (t, w) => [...shades, ...critters].some(s => hdist(s.q, s.r, t.q, t.r) <= zapRange(w));
 const laserGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); laserGeo.rotateX(Math.PI / 2);   // unit beam along +z
 const lasers = [];
-function fireLaser(from, to) {
-  for (const [r, col] of [[0.2, 0x5ce1ff], [0.07, 0xffffff]]) {   // glow + bright core
+function fireLaser(from, to, glow = 0x5ce1ff, thin = 1) {
+  for (const [r0, col] of [[0.2, glow], [0.07, 0xffffff]]) {
+    const r = r0 * thin;   // glow + bright core
     const m = new THREE.Mesh(laserGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     m.position.copy(from).add(to).multiplyScalar(0.5); m.lookAt(to);
     m.scale.set(r, r, from.distanceTo(to)); m.userData.r = r;
@@ -2028,6 +2032,32 @@ function zapShades(dest, word) {
   player.bulb.material.emissiveIntensity = 4;
   shakeAmt = Math.max(shakeAmt, 0.25 + hit.length * 0.1);
   sfx.zap(hit.length);
+}
+/* ---------- Pet Laser (a power): your pet takes a potshot at the nearest shade or critter every
+   few seconds. It's only a pet, so its little beam takes two hits to bring anything down. ---------- */
+let petCD = 2;
+const PET_RANGE = 4;
+function updatePetLaser(dt) {
+  if (!powers.pewpew || !hasPet() || bossActive()) return;
+  petCD -= dt; if (petCD > 0) return;
+  const P = player.g.position, pet = player.outfit.pet;
+  const near = [...shades, ...critters].filter(s => s.born > 0.6 && hdist(s.q, s.r, player.q, player.r) <= PET_RANGE)
+    .sort((a, b) => a.g.position.distanceToSquared(P) - b.g.position.distanceToSquared(P));
+  if (!near.length) { petCD = 0.3; return; }
+  petCD = powers.pewpew > 1 ? 2.4 : 3.6;
+  const s = near[0], at = s.g.position.clone().setY(s.g.position.y + (shades.includes(s) ? 0 : 0.4));
+  fireLaser(pet.position.clone().setY(pet.position.y + 0.3), at, 0xff7ad9, 0.5);
+  tone(1500, 0.09, 'square', 0.025, 0.4);
+  s.petHits = (s.petHits || 0) + 1;
+  if (s.petHits < 2) {   // first hit: a sting, not a kill
+    burst(at, 0xff7ad9, 10, 2.5, 1.5); popup('PEW!', at.clone().setY(at.y + 0.8), 'time');
+    return;
+  }
+  if (critters.includes(s)) { zapCritter(s); return; }
+  const pts = Math.round(200 * multiplier() * paceBonus());
+  score += pts; R.shades++; questEvent('zap');
+  popup('PET ZAP +' + pts, at.clone().setY(at.y + 0.9), 'combo');
+  removeShade(s, 0xff7ad9); sfx.zap(1); hud();
 }
 const maxShades = () => gentle() >= 0.5 ? 1 : Math.min(5, 1 + Math.floor(playTime / 60));
 
@@ -4240,7 +4270,7 @@ function startGame() {
   if (mini) { scene.remove(mini.root); mini.cleanup?.(); mini = null; document.body.classList.remove('mini'); $('#miniHud').innerHTML = ''; $('#miniLabels').innerHTML = ''; }
   giftTile = null; lastMiniAt = 0;
   shopTile = null; lastShopAt = 0; boons = {}; document.body.classList.remove('golden');
-  powers = {}; wardCharges = 0; picking = null; pendingPowers = 0; document.body.classList.remove('picking'); renderPicker();
+  powers = {}; petCD = 2; wardCharges = 0; picking = null; pendingPowers = 0; document.body.classList.remove('picking'); renderPicker();
   R = { regions: [], spires: 0, gems: 0, bridges: 0, shades: 0, stones: 0, beaconChain: 0, caught: 0, hearts: 0, maxMult: 1, dist: 0, spaceHops: 0 };
   // Every run starts slow (~16 WPM, gentle mode nearly on) and only speeds up as the player proves faster.
   // Never seed from the last run: a parent's fast run must not make a kid's first hops fast.
@@ -4569,7 +4599,8 @@ addEventListener('keydown', e => {
   const startingPhrase = !buffer && matches.some(t => t.type === 'lore' && t.shown.includes(' '));
   buffer = cand; correct++; logKey();
   if (startingPhrase && phraseTyping()) player.fuse = player.fuseMax;   // a fresh clock for a long phrase
-  if (gentle()) player.fuse = Math.min(player.fuseMax, player.fuse + gentle() * player.fuseMax * 0.35);   // every letter buys time
+  // beginners: every letter buys back a little time, less than a letter at your pace costs, so the clock still visibly ticks
+  if (gentle()) player.fuse = Math.min(player.fuseMax, player.fuse + gentle() * 0.35 / pace);
   sfx.key(buffer.length - 1);
   const done = matches.find(t => typedDone(t.shown, buffer));
   if (done) requestHop(done);
@@ -4678,7 +4709,7 @@ function update(dt) {
       if (playing) maybeOfferPowers();
       if (playing) {
         let burn = (choices.length ? 1 : 4) * ts * (bossActive() ? 0 : 1)   // the ground holds still while you fight
-          * (buffer ? 1 - gentle() : 1)   // beginners: the ground waits while you're mid-word
+          * (buffer ? 1 - 0.25 * gentle() : 1)   // beginners: the ground slows (but never stops) while you're mid-word
           * (phraseTyping() ? 0.25 : 1);   // typing a story-stone phrase: the clock slows right down
         if (t.type === 'stone' && player.rest > 0) { player.rest -= dt; burn = 0; }   // resting stone: time stands still for a while
         player.fuse -= dt * burn;
@@ -4752,6 +4783,7 @@ function update(dt) {
   if (boss && !frozen) updateBoss(dt, ts);
 
   if (playing) updateCritters(dt, ts);
+  if (playing && !frozen) updatePetLaser(dt * ts);
 
   // ---- shades
   if (playing) {
@@ -4779,7 +4811,7 @@ function update(dt) {
       const k = easeInOut(s.anim);
       s.g.position.lerpVectors(s.from, target, k);
       s.g.position.y += Math.sin(clock * 3 + s.phase) * 0.12 + Math.sin(Math.PI * s.anim) * 0.3;
-      s.g.scale.setScalar(easeOutBack(s.born) * (1 + Math.sin(clock * 5 + s.phase) * 0.04));
+      s.g.scale.setScalar(easeOutBack(s.born) * (1 + Math.sin(clock * 5 + s.phase) * 0.04) * (s.petHits ? 0.8 : 1));
       s.g.rotation.y = Math.atan2(P.x - s.g.position.x, P.z - s.g.position.z);
       if (s.q === player.q && s.r === player.r && !player.hop && !player.falling && player.invuln <= 0 && s.anim > 0.6) {
         if (wardCharges > 0) {   // the ward takes the hit
