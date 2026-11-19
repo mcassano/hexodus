@@ -4304,7 +4304,6 @@ function gameOver(quit = false) {
   ring.visible = false;
   const isBest = score > best;
   if (isBest) { best = score; safeSet('hextyper-best', String(best)); }
-  safeSet('hextyper-pace', String(pace));
   const wpm = playTime > 1 ? Math.round(correct / 5 / (playTime / 60)) : 0;
   const acc = correct + errors ? Math.round(correct / (correct + errors) * 100) : 100;
 
